@@ -11,7 +11,11 @@ internal static class ConversationStore
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public static IReadOnlyList<ConversationRecord> GetAll()
+    public static IReadOnlyList<ConversationRecord> GetAll() => GetByKind("chat");
+
+    public static IReadOnlyList<ConversationRecord> GetCoderConversations() => GetByKind("coder");
+
+    private static IReadOnlyList<ConversationRecord> GetByKind(string kind)
     {
         Directory.CreateDirectory(DirectoryPath);
         var records = new List<ConversationRecord>();
@@ -21,7 +25,8 @@ internal static class ConversationStore
             {
                 var record = JsonSerializer.Deserialize<ConversationRecord>(File.ReadAllText(file));
                 if (record is { Messages.Count: > 0 }
-                    && Guid.TryParseExact(record.Id, "N", out _))
+                    && Guid.TryParseExact(record.Id, "N", out _)
+                    && string.Equals(record.Kind, kind, StringComparison.Ordinal))
                     records.Add(record);
             }
             catch (JsonException)
@@ -40,6 +45,8 @@ internal static class ConversationStore
     {
         if (!Guid.TryParseExact(conversation.Id, "N", out _))
             throw new InvalidDataException("Die Unterhaltungs-ID ist ungültig.");
+        if (conversation.Kind is not ("chat" or "coder"))
+            throw new InvalidDataException("Der Unterhaltungstyp ist ungültig.");
         Directory.CreateDirectory(DirectoryPath);
         var path = Path.Combine(DirectoryPath, $"{conversation.Id}.json");
         var temporaryPath = path + ".tmp";

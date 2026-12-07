@@ -30,6 +30,12 @@
                             <ComboBoxItem Content="Dunkel" Tag="Dark" />
                             <ComboBoxItem Content="Hell" Tag="Light" />
                         </ComboBox>
+                        <TextBlock Text="Sprache" FontSize="11" FontWeight="SemiBold"
+                                   Margin="0,13,0,6" />
+                        <ComboBox x:Name="LanguageCombo" SelectedValuePath="Tag">
+                            <ComboBoxItem Content="Deutsch" Tag="de" />
+                            <ComboBoxItem Content="English" Tag="en" />
+                        </ComboBox>
                         <TextBlock Text="Gilt für NOVA, Einstellungen und Dialogfenster. Die Titelleiste wird ebenfalls angepasst."
                                    TextWrapping="Wrap" FontSize="10"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,7,0,0" />
@@ -62,27 +68,38 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <Button Grid.Column="1" Content="↻" Margin="8,0,0,0" Width="40"
-                                        Click="RefreshModels_Click" ToolTip="Modellliste aktualisieren" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button x:Name="RefreshModelsButton" Content="↻"
+                                            Margin="8,0,0,0" Width="40"
+                                            Click="RefreshModels_Click" ToolTip="Modellliste aktualisieren" />
+                                    <Button x:Name="OpenModelDirectoryButton" Content="Ordner öffnen"
+                                            Margin="6,0,0,0" Padding="10,5"
+                                            Click="OpenModelDirectory_Click"
+                                            ToolTip="Den Ordner öffnen, aus dem NOVA lokale Modelle lädt." />
+                                </StackPanel>
                             </Grid>
-                            <TextBlock Text="Modelle im Ordner models und in den unten hinzugefügten Ordnern werden gefunden. Netzwerkpfade (UNC) sind möglich; bei Nutzung müssen sie erreichbar und lesbar sein."
+                            <TextBlock Text="Der Ordner models und zusätzliche Ordner (auch Server-/NAS-UNC-Pfade) werden einschließlich aller Unterordner durchsucht. Sie müssen erreichbar und lesbar sein."
                                        TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource MutedBrush}"
                                        Margin="0,6,0,0" />
-                            <TextBlock Text="Weitere Modellordner für Chat, Research und Coder"
+                            <TextBlock Text="Zusätzliche Modellordner (lokal oder Server/NAS)"
                                        FontSize="11" FontWeight="SemiBold" Margin="0,14,0,6" />
                             <ListBox x:Name="AdditionalModelDirectoriesList" Height="82"
                                      SelectionMode="Single" />
                             <DockPanel Margin="0,6,0,0">
-                                <Button DockPanel.Dock="Right" Content="Entfernen" Margin="8,0,0,0"
+                                <Button x:Name="RemoveModelDirectoryButton" DockPanel.Dock="Right"
+                                        Content="Entfernen" Margin="8,0,0,0"
                                         Click="RemoveModelDirectory_Click" />
-                                <Button Content="Ordner hinzufügen …" Click="AddModelDirectory_Click" />
+                                <Button x:Name="AddModelDirectoryButton" Content="Ordner hinzufügen …"
+                                        ToolTip="Lokalen Ordner oder erreichbaren Server-/NAS-Ordner auswählen; GGUF-Modelle in Unterordnern werden mitgefunden."
+                                        Click="AddModelDirectory_Click" />
                             </DockPanel>
                             <TextBlock x:Name="ModelDirectoryStatusText" TextWrapping="Wrap"
                                        FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0" />
                             <TextBlock Text="Lokale Modell-Presets" FontSize="11" FontWeight="SemiBold"
                                        Margin="0,14,0,6" />
                             <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="Preset übernehmen"
+                                <Button x:Name="ApplyModelPresetButton" DockPanel.Dock="Right"
+                                        Content="Preset übernehmen"
                                         Margin="8,0,0,0" Click="ApplyModelPreset_Click" />
                                 <ComboBox x:Name="ModelPresetCombo" DisplayMemberPath="Name"
                                           SelectionChanged="ModelPresetCombo_SelectionChanged" />
@@ -283,6 +300,9 @@
                             <TextBlock Text="GPU-Layer (0 = CPU)" FontSize="11" VerticalAlignment="Center" />
                             <TextBox x:Name="GpuLayersInput" Grid.Column="1" />
                         </Grid>
+                        <CheckBox x:Name="AutoGpuLayersCheck"
+                                  Content="GPU-Layer automatisch bis zum VRAM-Limit nutzen"
+                                  Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /></Grid.ColumnDefinitions>
                             <TextBlock Text="CPU-Threads" FontSize="11" VerticalAlignment="Center" />
@@ -309,7 +329,7 @@
                                   Foreground="{DynamicResource TextBrush}" Margin="0,0,0,5" />
                         <CheckBox x:Name="ContextShiftCheck" Content="Kontext bei Bedarf fortschreiben"
                                   Foreground="{DynamicResource TextBrush}" />
-                        <TextBlock Text="Hohe Werte benötigen mehr RAM bzw. VRAM. Bei Startproblemen GPU-Layer oder Batch-Größe reduzieren."
+                        <TextBlock Text="Automatik priorisiert dedizierte GPUs und nutzt so viele Layer wie der verfügbare VRAM zulässt. Ohne Automatik gilt der feste GPU-Layer-Wert."
                                    TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource MutedBrush}"
                                    Margin="0,9,0,0" />
                     </StackPanel>

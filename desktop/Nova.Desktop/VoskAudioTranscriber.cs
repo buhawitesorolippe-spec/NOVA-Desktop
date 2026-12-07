@@ -10,6 +10,7 @@ namespace Nova.Desktop;
 internal static class VoskAudioTranscriber
 {
     private const string ModelName = "vosk-model-small-de-0.15";
+    private const string ModelArchiveFileName = ModelName + ".zip";
     private const string ModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip";
     private const int SampleRate = 16_000;
     private const int AudioBufferBytes = 32 * 1024;
@@ -33,6 +34,8 @@ internal static class VoskAudioTranscriber
         SupportedExtensions.Contains(Path.GetExtension(path));
 
     public static bool IsModelInstalled => IsModelValid(ModelDirectory);
+    public static bool HasPackagedModelArchive =>
+        GetPackagedModelArchivePath() is { } path && File.Exists(path);
 
     public static async Task<IReadOnlyDictionary<string, string>> TranscribeFilesAsync(
         IReadOnlyList<string> audioPaths,
@@ -48,7 +51,7 @@ internal static class VoskAudioTranscriber
             cancellationToken);
     }
 
-    private static async Task<string> EnsureModelInstalledAsync(
+    internal static async Task<string> EnsureModelInstalledAsync(
         IProgress<string> progress,
         CancellationToken cancellationToken)
     {
@@ -67,8 +70,18 @@ internal static class VoskAudioTranscriber
         var stagingPath = Path.Combine(modelRoot, $"{ModelName}-{suffix}.extracting");
         try
         {
-            progress.Report("Das deutsche Vosk-Modell (ca. 45 MB) wird einmalig heruntergeladen …");
-            await DownloadModelAsync(archivePath, progress, cancellationToken);
+            var packagedArchivePath = GetPackagedModelArchivePath();
+            if (packagedArchivePath is not null && File.Exists(packagedArchivePath))
+            {
+                progress.Report("Das deutsche Vosk-Modell wird aus dem NOVA-Paket bereitgestellt …");
+                await CopyPackagedModelArchiveAsync(
+                    packagedArchivePath, archivePath, progress, cancellationToken);
+            }
+            else
+            {
+                progress.Report("Das deutsche Vosk-Modell (ca. 45 MB) wird einmalig heruntergeladen …");
+                await DownloadModelAsync(archivePath, progress, cancellationToken);
+            }
             cancellationToken.ThrowIfCancellationRequested();
 
             progress.Report("Vosk-Modell wird geprüft und lokal installiert …");
@@ -87,6 +100,53 @@ internal static class VoskAudioTranscriber
             if (Directory.Exists(stagingPath))
                 Directory.Delete(stagingPath, recursive: true);
         }
+    }
+
+    private static string? GetPackagedModelArchivePath()
+    {
+        var roots = new[] { AppContext.BaseDirectory, PackagedAssetPaths.DevelopmentPackageRoot }
+            .Where(root => !string.IsNullOrWhiteSpace(root))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots)
+        {
+            var path = Path.Combine(root!, "speech-models", ModelArchiveFileName);
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
+    }
+
+    private static async Task CopyPackagedModelArchiveAsync(
+        string sourcePath,
+        string archivePath,
+        IProgress<string> progress,
+        CancellationToken cancellationToken)
+    {
+        var file = new FileInfo(sourcePath);
+        if (file.Length is <= 0 or > MaxModelArchiveBytes)
+            throw new InvalidDataException("Das mitgelieferte Vosk-Modellarchiv hat eine ungültige Größe.");
+
+        await using var source = new FileStream(
+            sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            AudioBufferBytes, useAsync: true);
+        await using var destination = new FileStream(
+            archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            AudioBufferBytes, useAsync: true);
+        var buffer = new byte[AudioBufferBytes];
+        long copiedBytes = 0;
+        int bytesRead;
+        while ((bytesRead = await source.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            copiedBytes += bytesRead;
+            if (copiedBytes > MaxModelArchiveBytes)
+                throw new InvalidDataException("Das mitgelieferte Vosk-Modellarchiv überschreitet das erlaubte Limit.");
+            await destination.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+            if (copiedBytes >= file.Length)
+                progress.Report("Vosk-Modellarchiv wurde lokal bereitgestellt.");
+        }
+        await destination.FlushAsync(cancellationToken);
+        if (copiedBytes == 0)
+            throw new InvalidDataException("Das mitgelieferte Vosk-Modellarchiv ist leer.");
     }
 
     private static async Task DownloadModelAsync(

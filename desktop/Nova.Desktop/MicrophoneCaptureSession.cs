@@ -1,19 +1,22 @@
-using System.Collections.Concurrent;
+using System.Text;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
-using System.Speech.AudioFormat;
 
 namespace Nova.Desktop;
 
 internal sealed class MicrophoneCaptureSession : IDisposable
 {
-    public static readonly SpeechAudioFormatInfo SpeechFormat =
-        new(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
+    private const int MaximumRecordingBytes = 32 * 1024 * 1024;
 
     private readonly MMDevice _device;
     private readonly WasapiCapture _capture;
-    private readonly AudioPipeStream _audioStream = new();
     private readonly Pcm16kMonoConverter _converter;
+    private readonly MemoryStream _recordedPcm = new();
+    private readonly object _recordingLock = new();
+    private readonly TaskCompletionSource<Exception?> _recordingStopped =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _recordingLimitExceeded;
+    private bool _started;
 
     public MicrophoneCaptureSession(string deviceId, int volume)
     {
@@ -25,30 +28,97 @@ internal sealed class MicrophoneCaptureSession : IDisposable
         _capture.RecordingStopped += Capture_RecordingStopped;
     }
 
-    public Stream AudioStream => _audioStream;
+    public void Start()
+    {
+        _capture.StartRecording();
+        _started = true;
+    }
 
-    public void Start() => _capture.StartRecording();
+    public void Stop()
+    {
+        if (_capture.CaptureState != CaptureState.Stopped)
+            _capture.StopRecording();
+    }
+
+    public async Task<MemoryStream> StopAndGetWaveAsync(CancellationToken cancellationToken)
+    {
+        if (!_started)
+            throw new InvalidOperationException("Die Mikrofonaufnahme wurde nicht gestartet.");
+        Stop();
+        var stopError = await _recordingStopped.Task.WaitAsync(
+            TimeSpan.FromSeconds(10), cancellationToken);
+        if (stopError is not null)
+            throw new IOException("Die Mikrofonaufnahme wurde unerwartet beendet.", stopError);
+
+        byte[] pcm;
+        lock (_recordingLock)
+        {
+            if (_recordingLimitExceeded)
+                throw new InvalidDataException("Das Diktat war zu lang. Die maximale Aufnahmedauer wurde überschritten.");
+            pcm = _recordedPcm.ToArray();
+        }
+        if (pcm.Length == 0)
+            throw new InvalidDataException("Das Mikrofon hat keine Audiodaten geliefert.");
+
+        return CreateWaveStream(pcm);
+    }
 
     public void Dispose()
     {
+        Stop();
+        if (_started)
+            _recordingStopped.Task.Wait(TimeSpan.FromSeconds(2));
         _capture.DataAvailable -= Capture_DataAvailable;
         _capture.RecordingStopped -= Capture_RecordingStopped;
-        if (_capture.CaptureState != CaptureState.Stopped)
-            _capture.StopRecording();
         _capture.Dispose();
-        _audioStream.Dispose();
+        lock (_recordingLock)
+            _recordedPcm.Dispose();
         _device.Dispose();
     }
 
     private void Capture_DataAvailable(object? sender, WaveInEventArgs args)
     {
         var converted = _converter.Convert(args.Buffer, args.BytesRecorded);
-        if (converted.Length > 0)
-            _audioStream.Write(converted, 0, converted.Length);
+        if (converted.Length == 0)
+            return;
+
+        lock (_recordingLock)
+        {
+            if (_recordedPcm.Length + converted.Length > MaximumRecordingBytes)
+            {
+                _recordingLimitExceeded = true;
+                return;
+            }
+            _recordedPcm.Write(converted);
+        }
     }
 
     private void Capture_RecordingStopped(object? sender, StoppedEventArgs args) =>
-        _audioStream.Complete();
+        _recordingStopped.TrySetResult(args.Exception);
+
+    private static MemoryStream CreateWaveStream(byte[] pcm)
+    {
+        var stream = new MemoryStream(checked(44 + pcm.Length));
+        using (var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true))
+        {
+            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+            writer.Write(checked(36 + pcm.Length));
+            writer.Write(Encoding.ASCII.GetBytes("WAVE"));
+            writer.Write(Encoding.ASCII.GetBytes("fmt "));
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(16_000);
+            writer.Write(32_000);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write(Encoding.ASCII.GetBytes("data"));
+            writer.Write(pcm.Length);
+            writer.Write(pcm);
+        }
+        stream.Position = 0;
+        return stream;
+    }
 
     private sealed class Pcm16kMonoConverter
     {
@@ -144,67 +214,4 @@ internal sealed class MicrophoneCaptureSession : IDisposable
         }
     }
 
-    private sealed class AudioPipeStream : Stream
-    {
-        private readonly BlockingCollection<byte[]> _chunks = new();
-        private byte[]? _current;
-        private int _offset;
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            if (count == 0)
-                return 0;
-            while (_current is null || _offset >= _current.Length)
-            {
-                if (!_chunks.TryTake(out _current, Timeout.Infinite))
-                    return 0;
-                _offset = 0;
-            }
-            var bytes = Math.Min(count, _current.Length - _offset);
-            Array.Copy(_current, _offset, buffer, offset, bytes);
-            _offset += bytes;
-            return bytes;
-        }
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            if (count == 0 || _chunks.IsAddingCompleted)
-                return;
-            var copy = new byte[count];
-            Array.Copy(buffer, offset, copy, 0, count);
-            try
-            {
-                _chunks.Add(copy);
-            }
-            catch (InvalidOperationException) when (_chunks.IsAddingCompleted)
-            {
-            }
-        }
-
-        public void Complete()
-        {
-            if (!_chunks.IsAddingCompleted)
-                _chunks.CompleteAdding();
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                Complete();
-                _chunks.Dispose();
-            }
-            base.Dispose(disposing);
-        }
-
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-    }
 }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.IO.Compression;
 
 namespace Nova.Desktop;
 
@@ -13,13 +14,14 @@ internal static class CoderProjectService
         ".js", ".ts", ".tsx", ".jsx", ".py", ".cs", ".csproj", ".sln", ".slnx",
         ".java", ".kt", ".go", ".rs", ".cpp", ".c", ".h", ".hpp", ".sql", ".log",
         ".ini", ".toml", ".ps1", ".sh", ".bat", ".properties", ".cfg", ".conf",
-        ".xaml", ".gradle", ".kt", ".swift", ".dart", ".vue", ".svelte", ".php"
+        ".xaml", ".gradle", ".swift", ".dart", ".vue", ".svelte", ".php",
+        ".mcmeta", ".vsh", ".fsh", ".glsl", ".vert", ".frag", ".geom", ".tesc", ".tese", ".comp"
     };
 
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", ".vs", ".idea", ".vscode", "bin", "obj", "node_modules", "packages",
-        ".venv", "venv", "__pycache__", "dist", "build", "target"
+        ".venv", "venv", "__pycache__", "dist", "build", ".nova-build", "target"
     };
 
     public static string ValidateRoot(string rootPath)
@@ -31,6 +33,39 @@ internal static class CoderProjectService
         if (!Directory.Exists(fullPath))
             throw new DirectoryNotFoundException($"Der Projektordner wurde nicht gefunden: {fullPath}");
         return Path.TrimEndingDirectorySeparator(fullPath);
+    }
+
+    public static string ValidateContextRoot(string rootPath)
+    {
+        var root = ValidateRoot(rootPath);
+        if ((new DirectoryInfo(root).Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Kontextordner dürfen keine Verknüpfungen oder Junctions sein.");
+        return root;
+    }
+
+    public static bool RootsOverlap(string firstRoot, string secondRoot)
+    {
+        var first = Path.TrimEndingDirectorySeparator(Path.GetFullPath(firstRoot));
+        var second = Path.TrimEndingDirectorySeparator(Path.GetFullPath(secondRoot));
+        return string.Equals(first, second, StringComparison.OrdinalIgnoreCase)
+            || IsWithinRoot(first, second)
+            || IsWithinRoot(second, first);
+    }
+
+    public static bool IsEmptyProjectDirectory(string rootPath)
+    {
+        var root = ValidateRoot(rootPath);
+        return !Directory.EnumerateFileSystemEntries(root, "*", SearchOption.TopDirectoryOnly).Any();
+    }
+
+    public static string ResolveProject(string rootPath, string relativePath)
+    {
+        if (!Path.GetExtension(relativePath).Equals(".csproj", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Zum Bauen muss der relative Pfad auf eine .csproj-Datei zeigen.");
+        var project = ResolvePath(rootPath, relativePath);
+        if (!File.Exists(project))
+            throw new FileNotFoundException("Die .NET-Projektdatei wurde im ausgewählten Coder-Ordner nicht gefunden.", project);
+        return project;
     }
 
     public static IReadOnlyList<string> ListTextFiles(string rootPath, int maximumFiles)
@@ -65,6 +100,19 @@ internal static class CoderProjectService
         }
 
         return results.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public static IReadOnlyList<string> ListContextFiles(string contextRoot, int maximumFiles)
+    {
+        var root = ValidateContextRoot(contextRoot);
+        return ListTextFiles(root, maximumFiles);
+    }
+
+    public static ProjectFileSnapshot ReadContextSnapshot(
+        string contextRoot, string relativePath, int maximumBytes)
+    {
+        var root = ValidateContextRoot(contextRoot);
+        return ReadSnapshot(root, relativePath, maximumBytes);
     }
 
     public static ProjectFileSnapshot ReadSnapshot(string rootPath, string relativePath, int maximumBytes)
@@ -120,7 +168,99 @@ internal static class CoderProjectService
     public static bool IsSupportedSourceFile(string relativePath) =>
         SourceExtensions.Contains(Path.GetExtension(relativePath));
 
-    private static string ResolvePath(string rootPath, string relativePath)
+    public static string ResolveArchivePath(string rootPath, string relativeArchivePath)
+    {
+        if (!Path.GetExtension(relativeArchivePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Der Archivpfad muss auf eine .zip-Datei zeigen.");
+        return ResolvePath(rootPath, relativeArchivePath);
+    }
+
+    public static string ResolveDirectoryPath(string rootPath, string relativeDirectoryPath)
+    {
+        var root = ValidateRoot(rootPath);
+        if (string.IsNullOrWhiteSpace(relativeDirectoryPath))
+            return root;
+
+        var directory = ResolvePath(root, relativeDirectoryPath, allowDirectory: true);
+        if (!Directory.Exists(directory))
+            throw new DirectoryNotFoundException(
+                $"Der ZIP-Quellordner wurde im Projektordner nicht gefunden: {relativeDirectoryPath}");
+        return directory;
+    }
+
+    public static string CreateZipArchive(string rootPath, string relativeArchivePath) =>
+        CreateZipArchive(rootPath, "", relativeArchivePath);
+
+    public static string CreateZipArchive(
+        string rootPath, string relativeSourceDirectory, string relativeArchivePath)
+    {
+        var root = ValidateRoot(rootPath);
+        var sourceRoot = ResolveDirectoryPath(root, relativeSourceDirectory);
+        var archivePath = ResolveArchivePath(root, relativeArchivePath);
+        var archiveDirectory = Path.GetDirectoryName(archivePath)
+            ?? throw new InvalidDataException("Der Archivpfad enthält keinen Ordner.");
+        Directory.CreateDirectory(archiveDirectory);
+        archivePath = ResolvePath(root, relativeArchivePath);
+
+        var temporaryPath = Path.Combine(
+            archiveDirectory, $".nova-archive-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var file = new FileStream(
+                       temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Create))
+            {
+                var pending = new Stack<string>();
+                pending.Push(sourceRoot);
+                var addedFiles = 0;
+                long totalBytes = 0;
+                while (pending.Count > 0)
+                {
+                    var current = pending.Pop();
+                    foreach (var directory in Directory.EnumerateDirectories(
+                                 current, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        var info = new DirectoryInfo(directory);
+                        if (!IgnoredDirectories.Contains(info.Name)
+                            && (info.Attributes & FileAttributes.ReparsePoint) == 0)
+                            pending.Push(directory);
+                    }
+
+                    foreach (var path in Directory.EnumerateFiles(
+                                 current, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        var info = new FileInfo(path);
+                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0
+                            || string.Equals(path, archivePath, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(path, temporaryPath, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (++addedFiles > 10_000)
+                            throw new InvalidDataException("Das Projekt enthält zu viele Dateien für ein ZIP-Archiv.");
+                        totalBytes += info.Length;
+                        if (totalBytes > 2L * 1024 * 1024 * 1024)
+                            throw new InvalidDataException("Das Projekt überschreitet das ZIP-Limit von 2 GB.");
+
+                        var entryName = Path.GetRelativePath(sourceRoot, path)
+                            .Replace(Path.DirectorySeparatorChar, '/');
+                        archive.CreateEntryFromFile(path, entryName, CompressionLevel.Optimal);
+                    }
+                }
+                if (addedFiles == 0)
+                    throw new InvalidDataException("Der ZIP-Quellordner enthält keine packbaren Dateien.");
+            }
+
+            File.Move(temporaryPath, archivePath, overwrite: true);
+            return archivePath;
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+                File.Delete(temporaryPath);
+        }
+    }
+
+    private static string ResolvePath(
+        string rootPath, string relativePath, bool allowDirectory = false)
     {
         var root = ValidateRoot(rootPath);
         if (string.IsNullOrWhiteSpace(relativePath)
@@ -154,7 +294,7 @@ internal static class CoderProjectService
                 throw new InvalidDataException("Der Pfad führt über einen Link aus dem Projektordner heraus.");
         }
 
-        if (Directory.Exists(target))
+        if (!allowDirectory && Directory.Exists(target))
             throw new InvalidDataException("Der Pfad bezeichnet einen Ordner, keine Datei.");
         return target;
     }

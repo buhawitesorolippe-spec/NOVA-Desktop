@@ -67,25 +67,71 @@ internal static class ResearchDocumentService
     }
 
     public static byte[] CreateSummaryPdf(
-        string summary, DateTime createdAt, IReadOnlyList<ResearchIllustration>? illustrations = null)
+        string summary,
+        DateTime createdAt,
+        IReadOnlyList<ResearchIllustration>? illustrations = null,
+        int maximumPages = MaxPdfPages,
+        bool appendicesMayExceedSummaryLimit = false,
+        string? documentTitle = null)
     {
         var blocks = ParseMarkdown(summary).ToList();
+        var title = CleanDocumentTitle(
+            documentTitle ?? blocks.FirstOrDefault(block => block.Kind == BlockKind.Title)?.Text);
+        var titleIndex = blocks.FindIndex(block => block.Kind == BlockKind.Title);
+        if (titleIndex >= 0)
+            blocks[titleIndex] = new DocumentBlock(BlockKind.Title, title);
+        else
+            blocks.Insert(0, new DocumentBlock(BlockKind.Title, title));
+
         if (illustrations is { Count: > 0 })
         {
-            blocks.Add(new DocumentBlock(BlockKind.Heading, "Beispielbilder aus Wikimedia Commons"));
             foreach (var illustration in illustrations)
             {
-                blocks.Add(new DocumentBlock(
-                    BlockKind.Image, "", Image: illustration.Image));
-                blocks.Add(new DocumentBlock(
-                    BlockKind.Quote,
-                    $"{illustration.Title} — Urheber: {illustration.Creator} — Lizenz: {illustration.License} — " +
-                    $"Quelle: {illustration.SourceUrl}"));
+                var headingIndex = blocks.FindIndex(block =>
+                    (block.Kind is BlockKind.Heading or BlockKind.Subheading or BlockKind.MinorHeading)
+                    && NormalizeTopicHeading(block.Text).Equals(
+                        NormalizeTopicHeading(illustration.TopicHeading), StringComparison.OrdinalIgnoreCase));
+                if (headingIndex < 0)
+                    continue;
+
+                blocks.Insert(headingIndex + 1,
+                    new DocumentBlock(BlockKind.Image, "", Image: illustration.Image));
+                blocks.Insert(headingIndex + 2,
+                    new DocumentBlock(
+                        BlockKind.Quote,
+                        $"{illustration.Title} — Urheber: {illustration.Creator} — Lizenz: {illustration.License} — " +
+                        $"Quelle: {illustration.SourceUrl}"));
             }
         }
-        var pages = LayoutPages(blocks);
+        maximumPages = Math.Clamp(maximumPages, 1, MaxPdfPages);
+        var appendixStart = appendicesMayExceedSummaryLimit
+            ? blocks.FindIndex(block => block.Kind == BlockKind.Heading
+                && Regex.IsMatch(block.Text, @"^(?:Übungsaufgaben|Klausurtraining|Prüfungstraining)\b",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            : -1;
+        var mainBlocks = appendixStart < 0 ? blocks : blocks.Take(appendixStart).ToList();
+        var appendixBlocks = appendixStart < 0 ? [] : blocks.Skip(appendixStart).ToList();
+        var mainPages = LayoutPages(mainBlocks);
+        var mainWasTruncated = mainPages.Count > maximumPages;
+        if (mainWasTruncated)
+            mainPages = LayoutPagesWithinLimit(mainBlocks, maximumPages);
+
+        var remainingPages = MaxPdfPages - mainPages.Count;
+        var appendixPages = appendixBlocks.Count == 0 || remainingPages <= 0
+            ? []
+            : LayoutPages(appendixBlocks);
+        var appendixWasTruncated = appendixPages.Count > remainingPages;
+        if (appendixWasTruncated)
+            appendixPages = LayoutPagesWithinLimit(appendixBlocks, remainingPages);
+        var pages = mainPages.Concat(appendixPages).ToList();
+        var truncatedPageIndexes = new HashSet<int>();
+        if (mainWasTruncated && mainPages.Count > 0)
+            truncatedPageIndexes.Add(mainPages.Count - 1);
+        if (appendixWasTruncated && appendixPages.Count > 0)
+            truncatedPageIndexes.Add(pages.Count - 1);
         var pageContents = pages.Select((page, index) =>
-            CreatePageContent(page, index + 1, pages.Count, createdAt)).ToArray();
+            CreatePageContent(page, index + 1, pages.Count, createdAt,
+                truncatedPageIndexes.Contains(index), title)).ToArray();
 
         using var output = new MemoryStream();
         WriteAscii(output, "%PDF-1.4\n");
@@ -124,11 +170,40 @@ internal static class ResearchDocumentService
         return output.ToArray();
     }
 
+    private static List<List<string>> LayoutPagesWithinLimit(
+        IReadOnlyList<DocumentBlock> blocks, int maximumPages)
+    {
+        var low = 0;
+        var high = blocks.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low + 1) / 2;
+            var candidate = blocks.Take(middle).ToArray();
+            if (LayoutPages(candidate).Count <= maximumPages)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        var retainedBlocks = blocks.Take(low).ToArray();
+        return low == 0 && blocks.Count > 0
+            ? LayoutPages(blocks).Take(maximumPages).ToList()
+            : LayoutPages(retainedBlocks);
+    }
+
     private const double PageWidth = 595;
     private const double LeftMargin = 52;
     private const double RightMargin = 52;
     private const double BottomMargin = 55;
     private const double ContentWidth = PageWidth - LeftMargin - RightMargin;
+
+    private static string CleanDocumentTitle(string? title)
+    {
+        var cleaned = Regex.Replace(title ?? "", @"\s+", " ").Trim();
+        if (cleaned.Length == 0)
+            return "Research-Dossier";
+        return cleaned.Length > 90 ? cleaned[..90].TrimEnd() : cleaned;
+    }
 
     private enum BlockKind
     {
@@ -151,7 +226,8 @@ internal static class ResearchDocumentService
         BlockKind Kind,
         string Text,
         IReadOnlyList<IReadOnlyList<string>>? TableRows = null,
-        PdfRasterImage? Image = null);
+        PdfRasterImage? Image = null,
+        string? Marker = null);
 
     private static IReadOnlyList<DocumentBlock> ParseMarkdown(string markdown)
     {
@@ -169,7 +245,7 @@ internal static class ResearchDocumentService
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         for (var index = 0; index < lines.Length; index++)
         {
-            var line = lines[index].Trim();
+            var line = NormalizePdfLine(lines[index]).Trim();
             if (line.Length == 0)
             {
                 FlushParagraph();
@@ -217,7 +293,9 @@ internal static class ResearchDocumentService
             }
 
             var numberedHeading = Regex.Match(line, @"^(\d+(?:\.\d+){0,3})\.\s+(.+)$");
-            if (numberedHeading.Success && numberedHeading.Groups[2].Value.Length <= 120)
+            if (numberedHeading.Success
+                && numberedHeading.Groups[2].Value.Length <= 120
+                && !IsSequentialNumberedList(lines, index))
             {
                 FlushParagraph();
                 var level = numberedHeading.Groups[1].Value.Count(character => character == '.') + 2;
@@ -244,15 +322,19 @@ internal static class ResearchDocumentService
             if (bullet.Success)
             {
                 FlushParagraph();
-                blocks.Add(new DocumentBlock(BlockKind.Bullet, CleanInlineMarkdown(bullet.Groups[1].Value)));
+                blocks.Add(new DocumentBlock(
+                    BlockKind.Bullet, CleanInlineMarkdown(bullet.Groups[1].Value), Marker: "•"));
                 continue;
             }
 
-            var numbered = Regex.Match(line, @"^\d+[.)]\s+(.+)$");
+            var numbered = Regex.Match(line, @"^(\d+)[.)]\s+(.+)$");
             if (numbered.Success)
             {
                 FlushParagraph();
-                blocks.Add(new DocumentBlock(BlockKind.Numbered, CleanInlineMarkdown(numbered.Groups[1].Value)));
+                blocks.Add(new DocumentBlock(
+                    BlockKind.Numbered,
+                    CleanInlineMarkdown(numbered.Groups[2].Value),
+                    Marker: $"{numbered.Groups[1].Value}."));
                 continue;
             }
 
@@ -274,11 +356,63 @@ internal static class ResearchDocumentService
         return blocks;
     }
 
+    private static bool IsSequentialNumberedList(IReadOnlyList<string> lines, int index)
+    {
+        var current = Regex.Match(lines[index], @"^\s*(?<number>\d+)[.)]\s+");
+        if (!current.Success || !int.TryParse(current.Groups["number"].Value, out var currentNumber))
+            return false;
+
+        for (var direction = -1; direction <= 1; direction += 2)
+        {
+            var adjacent = index + direction;
+            while (adjacent >= 0 && adjacent < lines.Count && string.IsNullOrWhiteSpace(lines[adjacent]))
+                adjacent += direction;
+            if (adjacent < 0 || adjacent >= lines.Count)
+                continue;
+
+            var neighbor = Regex.Match(lines[adjacent], @"^\s*(?<number>\d+)[.)]\s+");
+            if (neighbor.Success
+                && int.TryParse(neighbor.Groups["number"].Value, out var neighborNumber)
+                && Math.Abs(neighborNumber - currentNumber) == 1)
+                return true;
+        }
+
+        return false;
+    }
+
     private static bool IsMarkdownTableStart(IReadOnlyList<string> lines, int index) =>
         index + 1 < lines.Count
         && IsMarkdownTableRow(lines[index])
         && IsMarkdownTableRow(lines[index + 1])
         && IsMarkdownTableSeparator(ParseMarkdownTableRow(lines[index + 1]));
+
+    private static string NormalizeTopicHeading(string heading)
+    {
+        var normalized = Regex.Replace(heading, @"^\d+(?:\.\d+){0,3}\.\s*", "");
+        return Regex.Replace(normalized, @"\s+", " ").Trim().TrimEnd('.', ':');
+    }
+
+    private static string NormalizePdfLine(string line)
+    {
+        var normalized = line
+            .Replace("→", " -> ", StringComparison.Ordinal)
+            .Replace("⇒", " => ", StringComparison.Ordinal)
+            .Replace("⟶", " -> ", StringComparison.Ordinal)
+            .Replace("←", " <- ", StringComparison.Ordinal)
+            .Replace("⇐", " <= ", StringComparison.Ordinal)
+            .Replace("⟵", " <- ", StringComparison.Ordinal)
+            .Replace("↔", " <-> ", StringComparison.Ordinal)
+            .Replace("⇄", " <-> ", StringComparison.Ordinal)
+            .Replace("−", "-", StringComparison.Ordinal)
+            .Replace("×", "x", StringComparison.Ordinal)
+            .Replace("≤", "<=", StringComparison.Ordinal)
+            .Replace("≥", ">=", StringComparison.Ordinal)
+            .Replace("≠", "!=", StringComparison.Ordinal)
+            .Replace("≈", "~", StringComparison.Ordinal);
+        normalized = Regex.Replace(normalized, @"[\u2500-\u257F\u2580-\u259F]", " ");
+        normalized = Regex.Replace(normalized, @"\?{4,}", " ");
+        return Regex.Replace(normalized, @"\s+", " ");
+    }
 
     private static bool IsMarkdownTableRow(string line) =>
         line.Contains('|') && line.Count(character => character == '|') >= 2;
@@ -513,10 +647,10 @@ internal static class ResearchDocumentService
 
             var (font, size, color, indent, lineHeight, before, after) = block.Kind switch
             {
-                BlockKind.Title => ("/F2", 25d, "0.10 0.20 0.35", 0d, 32d, 0d, 18d),
-                BlockKind.Heading => ("/F2", 18d, "0.12 0.32 0.55", 0d, 24d, 20d, 8d),
-                BlockKind.Subheading => ("/F2", 14d, "0.16 0.27 0.39", 0d, 19d, 13d, 6d),
-                BlockKind.MinorHeading => ("/F2", 12d, "0.20 0.27 0.34", 0d, 17d, 9d, 4d),
+                BlockKind.Title => ("/F2", 22d, "0.10 0.20 0.35", 0d, 29d, 0d, 15d),
+                BlockKind.Heading => ("/F2", 16d, "0.12 0.32 0.55", 0d, 21d, 17d, 7d),
+                BlockKind.Subheading => ("/F2", 13d, "0.16 0.27 0.39", 0d, 18d, 11d, 5d),
+                BlockKind.MinorHeading => ("/F2", 11d, "0.20 0.27 0.34", 0d, 15d, 8d, 4d),
                 BlockKind.Bullet => ("/F1", 10.5d, "0.15 0.18 0.22", 16d, 16d, 1d, 4d),
                 BlockKind.Numbered => ("/F1", 10.5d, "0.15 0.18 0.22", 16d, 16d, 1d, 4d),
                 BlockKind.Quote => ("/F3", 10.5d, "0.27 0.34 0.42", 14d, 16d, 3d, 6d),
@@ -524,21 +658,29 @@ internal static class ResearchDocumentService
                 _ => ("/F1", 10.5d, "0.15 0.18 0.22", 0d, 16d, 2d, 7d)
             };
 
-            var text = block.Kind is BlockKind.Bullet or BlockKind.Numbered
-                ? (block.Kind == BlockKind.Bullet ? "•  " : "–  ") + block.Text
-                : block.Kind == BlockKind.FormulaFallback
+            var text = block.Kind == BlockKind.FormulaFallback
                     ? $"Formel (LaTeX-Quelltext, nicht grafisch setzbar): {block.Text}"
                     : block.Text;
             var lines = WrapText(text, ContentWidth - indent, size);
             var keepsNextBlock = block.Kind is BlockKind.Title or BlockKind.Heading
                 or BlockKind.Subheading or BlockKind.MinorHeading;
             var nextBlockSpace = keepsNextBlock && index + 1 < blocks.Count ? 32d : 0d;
-            EnsureSpace(before + lineHeight * Math.Min(lines.Count, 2) + after + nextBlockSpace);
+            var blockHeight = before + lineHeight * lines.Count + after;
+            var fullContentHeight = 770d - BottomMargin;
+            if (blockHeight <= fullContentHeight)
+                EnsureSpace(blockHeight + nextBlockSpace);
+            else
+                EnsureSpace(before + lineHeight * 2 + after);
             y -= before;
-            foreach (var line in lines)
+            for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
-                EnsureSpace(lineHeight);
-                AppendText(page, font, size, color, LeftMargin + indent, y, line);
+                var availableLines = (int)Math.Floor((y - BottomMargin) / lineHeight);
+                var remainingLines = lines.Count - lineIndex;
+                if (availableLines <= 0 || availableLines == 1 && remainingLines > 1)
+                    NewPage();
+                if (lineIndex == 0 && block.Marker is not null)
+                    AppendText(page, "/F1", size, color, LeftMargin + 2d, y, block.Marker);
+                AppendText(page, font, size, color, LeftMargin + indent, y, lines[lineIndex]);
                 y -= lineHeight;
             }
             y -= after;
@@ -578,15 +720,26 @@ internal static class ResearchDocumentService
     }
 
     private static string CreatePageContent(
-        IEnumerable<string> commands, int pageNumber, int pageCount, DateTime createdAt)
+        IEnumerable<string> commands,
+        int pageNumber,
+        int pageCount,
+        DateTime createdAt,
+        bool contentTruncated,
+        string documentTitle)
     {
         var content = new StringBuilder();
-        AppendText(content, "/F2", 8, "0.34 0.40 0.48", LeftMargin, 812, "NOVA  |  RESEARCH-DOSSIER");
+        var runningTitle = documentTitle.Length > 64
+            ? documentTitle[..61].TrimEnd() + "..."
+            : documentTitle;
+        AppendText(content, "/F2", 8, "0.34 0.40 0.48", LeftMargin, 812, $"NOVA  |  {runningTitle}");
         content.Append("q 0.82 0.85 0.89 RG ")
             .Append(LeftMargin).Append(" 800 m ")
             .Append(PageWidth - RightMargin).AppendLine(" 800 l S Q");
         foreach (var command in commands)
             content.AppendLine(command);
+        if (contentTruncated)
+            AppendText(content, "/F3", 8, "0.40 0.45 0.52", LeftMargin, 56,
+                "Hinweis: Der Inhalt wurde am angeforderten Seitenlimit gekürzt.");
         content.Append("q 0.82 0.85 0.89 RG ")
             .Append(LeftMargin).Append(" 43 m ")
             .Append(PageWidth - RightMargin).AppendLine(" 43 l S Q");
@@ -614,11 +767,17 @@ internal static class ResearchDocumentService
 
     private static byte[] ToWinAnsi(string text)
     {
-        var bytes = new byte[text.Length];
+        var bytes = new List<byte>(text.Length);
         for (var index = 0; index < text.Length; index++)
         {
             var character = text[index];
-            bytes[index] = character switch
+            if (character is >= '\u2500' and <= '\u259f')
+            {
+                bytes.Add((byte)' ');
+                continue;
+            }
+
+            bytes.Add(character switch
             {
                 <= '\u007f' => (byte)character,
                 >= '\u00a0' and <= '\u00ff' => (byte)character,
@@ -648,10 +807,10 @@ internal static class ResearchDocumentService
                 '\u0153' => 0x9c,
                 '\u017e' => 0x9e,
                 '\u0178' => 0x9f,
-                _ => (byte)'?'
-            };
+                _ => (byte)' '
+            });
         }
-        return bytes;
+        return bytes.ToArray();
     }
 
     private static void WriteObject(Stream output, ICollection<long> offsets, int id, string body)

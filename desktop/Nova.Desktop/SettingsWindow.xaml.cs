@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Diagnostics;
 using System.Globalization;
 using System.ComponentModel;
-using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using Microsoft.Win32;
 
@@ -13,9 +12,9 @@ public partial class SettingsWindow : Window
 {
     private readonly UserSettings _settings;
     private readonly SpeechOutputService _previewOutput = new();
-    private SpeechRecognitionEngine? _microphoneTest;
     private MicrophoneCaptureSession? _microphoneSession;
-    private bool _microphoneTestRecognized;
+    private CancellationTokenSource? _microphoneTestCancellation;
+    private bool _microphoneTestRunning;
     private bool _loadingCloudFields;
     private string? _loadedCloudProvider;
     private readonly Dictionary<string, string> _cloudApiKeyDrafts = new(StringComparer.Ordinal);
@@ -25,11 +24,15 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         ThemeManager.TrackWindow(this);
+        LocalizationManager.Track(this);
         _settings = settings;
         ThemeCombo.SelectedValuePath = "Tag";
         ThemeCombo.SelectedValue = string.Equals(settings.Theme, "Light", StringComparison.OrdinalIgnoreCase)
             ? "Light"
             : "Dark";
+        LanguageCombo.SelectedValue = string.Equals(settings.AppLanguage, "en", StringComparison.OrdinalIgnoreCase)
+            ? "en"
+            : "de";
         ProviderCombo.SelectedValuePath = "Tag";
         ProviderCombo.SelectedValue = settings.Provider;
         LlamaPathInput.Text = settings.LlamaServerPath;
@@ -41,12 +44,14 @@ public partial class SettingsWindow : Window
         AdditionalModelDirectoriesList.ItemsSource = _settings.AdditionalModelDirectories;
         RefreshRuntimes(settings.LlamaServerPath);
         UpdateRuntimeDetails(settings.LlamaServerPath);
-        LoadModels();
-        ModelCombo.SelectedValue = ModelDirectory.GetModelPath(
-            settings.ModelFile, _settings.AdditionalModelDirectories);
+        Loaded += async (_, _) => await LoadModelsAsync();
         SystemPromptInput.Text = settings.SystemPrompt;
         ContextLengthInput.Text = settings.ContextLength.ToString();
         GpuLayersInput.Text = settings.GpuLayers.ToString();
+        AutoGpuLayersCheck.IsChecked = settings.AutoGpuLayers;
+        GpuLayersInput.IsEnabled = !settings.AutoGpuLayers;
+        AutoGpuLayersCheck.Checked += (_, _) => GpuLayersInput.IsEnabled = false;
+        AutoGpuLayersCheck.Unchecked += (_, _) => GpuLayersInput.IsEnabled = true;
         CpuThreadsInput.Text = settings.CpuThreads.ToString();
         BatchSizeInput.Text = settings.BatchSize.ToString();
         PhysicalBatchInput.Text = settings.PhysicalBatchSize.ToString();
@@ -92,32 +97,68 @@ public partial class SettingsWindow : Window
         _previewOutput.Error += message => Dispatcher.InvokeAsync(() => ShowError(message));
         Closed += (_, _) =>
         {
-            _microphoneTest?.RecognizeAsyncCancel();
-            _microphoneTest?.Dispose();
-            _microphoneSession?.Dispose();
+            _microphoneTestCancellation?.Cancel();
+            _microphoneSession?.Stop();
             _previewOutput.Dispose();
         };
     }
 
     public UserSettings? SavedSettings { get; private set; }
 
-    private void LoadModels()
+    private async Task LoadModelsAsync()
     {
         var selected = ModelCombo.SelectedValue as string ?? _settings.ModelFile;
-        var discovery = ModelDirectory.Discover(_settings.AdditionalModelDirectories);
-        ModelCombo.ItemsSource = discovery.Models;
-        var selectedPath = ModelDirectory.GetModelPath(selected, _settings.AdditionalModelDirectories);
-        if (selectedPath is not null)
-            ModelCombo.SelectedValue = selectedPath;
+        var additionalDirectories = _settings.AdditionalModelDirectories.ToArray();
+        ModelCombo.IsEnabled = false;
+        RefreshModelsButton.IsEnabled = false;
+        OpenModelDirectoryButton.IsEnabled = false;
+        AddModelDirectoryButton.IsEnabled = false;
+        RemoveModelDirectoryButton.IsEnabled = false;
+        ApplyModelPresetButton.IsEnabled = false;
+        ModelPresetCombo.IsEnabled = false;
+        ModelDirectoryStatusText.Text = "GGUF-Modellordner und deren Unterordner werden durchsucht …";
+        try
+        {
+            var discovery = await Task.Run(() => ModelDirectory.Discover(additionalDirectories));
+            var models = discovery.Models
+                .Where(model => !ModelDirectory.IsVisionProjectorFile(model.FileName))
+                .ToArray();
+            ModelCombo.ItemsSource = models;
+            var selectedModel = models.FirstOrDefault(model =>
+                string.Equals(model.FullPath, selected, StringComparison.OrdinalIgnoreCase))
+                ?? discovery.Models.FirstOrDefault(model =>
+                    string.Equals(
+                        model.FileName, Path.GetFileName(selected), StringComparison.OrdinalIgnoreCase));
+            if (selectedModel is not null)
+                ModelCombo.SelectedValue = selectedModel.FullPath;
 
-        ModelDirectoryStatusText.Text = discovery.Errors.Count > 0
-            ? "Nicht erreichbare Modellordner: " + string.Join(" · ", discovery.Errors)
-            : selectedPath is null && !string.IsNullOrWhiteSpace(selected)
-                ? $"Das gespeicherte Modell ist nicht erreichbar: {selected}"
-                : $"{discovery.Models.Count} GGUF-Modell(e) gefunden. Unterordner werden nicht durchsucht.";
+            var status = $"{models.Length} GGUF-Modell(e) gefunden; " +
+                         $"{LocalizationManager.Translate("Suchordner:")} {ModelDirectory.PathName}.";
+            if (selectedModel is null && !string.IsNullOrWhiteSpace(selected))
+                status += $" Das gespeicherte Modell ist nicht erreichbar: {selected}.";
+            if (discovery.Errors.Count > 0)
+                status += " Nicht lesbare Modellordner: " + string.Join(" · ", discovery.Errors);
+            ModelDirectoryStatusText.Text = status;
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException or System.Security.SecurityException)
+        {
+            ShowError($"Modellordner konnten nicht durchsucht werden: {error.Message}");
+        }
+        finally
+        {
+            ModelCombo.IsEnabled = true;
+            RefreshModelsButton.IsEnabled = true;
+            OpenModelDirectoryButton.IsEnabled = true;
+            AddModelDirectoryButton.IsEnabled = true;
+            RemoveModelDirectoryButton.IsEnabled = true;
+            ApplyModelPresetButton.IsEnabled = true;
+            ModelPresetCombo.IsEnabled = true;
+        }
     }
 
-    private void AddModelDirectory_Click(object sender, RoutedEventArgs e)
+    private async void AddModelDirectory_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog
         {
@@ -146,7 +187,7 @@ public partial class SettingsWindow : Window
                 .NormalizeAdditionalDirectories(_settings.AdditionalModelDirectories.Append(directory))
                 .ToList();
             AdditionalModelDirectoriesList.ItemsSource = _settings.AdditionalModelDirectories;
-            LoadModels();
+            await LoadModelsAsync();
         }
         catch (Exception error) when (
             error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -155,7 +196,7 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void RemoveModelDirectory_Click(object sender, RoutedEventArgs e)
+    private async void RemoveModelDirectory_Click(object sender, RoutedEventArgs e)
     {
         if (AdditionalModelDirectoriesList.SelectedItem is not string directory)
             return;
@@ -164,7 +205,28 @@ public partial class SettingsWindow : Window
             .Where(item => !string.Equals(item, directory, StringComparison.OrdinalIgnoreCase))
             .ToList();
         AdditionalModelDirectoriesList.ItemsSource = _settings.AdditionalModelDirectories;
-        LoadModels();
+        await LoadModelsAsync();
+    }
+
+    private void OpenModelDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        var directory = ModelDirectory.PathName;
+        if (!Directory.Exists(directory))
+        {
+            ShowError($"Der Modellordner ist nicht erreichbar: {directory}");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true });
+        }
+        catch (Exception error) when (
+            error is InvalidOperationException or System.ComponentModel.Win32Exception
+                or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowError($"Der Modellordner konnte nicht geöffnet werden: {error.Message}");
+        }
     }
 
     private void UpdateProviderControls()
@@ -266,21 +328,10 @@ public partial class SettingsWindow : Window
             : "Der gespeicherte Schlüssel wird beim Speichern gelöscht.";
     }
 
-    private void RefreshModels_Click(object sender, RoutedEventArgs e)
+    private async void RefreshModels_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            LoadModels();
-            SettingsError.Visibility = Visibility.Collapsed;
-        }
-        catch (IOException error)
-        {
-            ShowError($"Der models-Ordner konnte nicht gelesen werden: {error.Message}");
-        }
-        catch (UnauthorizedAccessException error)
-        {
-            ShowError($"Kein Zugriff auf den models-Ordner: {error.Message}");
-        }
+        SettingsError.Visibility = Visibility.Collapsed;
+        await LoadModelsAsync();
     }
 
     private void BrowseLlama_Click(object sender, RoutedEventArgs e)
@@ -343,15 +394,15 @@ public partial class SettingsWindow : Window
             ShowError("Wähle zuerst ein Modell-Preset aus.");
             return;
         }
-        var modelPath = ModelDirectory.GetModelPath(
-            preset.ModelFile, _settings.AdditionalModelDirectories);
-        if (modelPath is null)
+        var model = ModelCombo.Items.OfType<ModelFileInfo>().FirstOrDefault(item =>
+            string.Equals(item.FileName, preset.ModelFile, StringComparison.OrdinalIgnoreCase));
+        if (model is null)
         {
             ShowError($"Das Preset-Modell „{preset.ModelFile}“ ist in den ausgewählten Modellordnern nicht verfügbar. NOVA lädt keine Modelle automatisch herunter.");
             return;
         }
 
-        ModelCombo.SelectedValue = modelPath;
+        ModelCombo.SelectedValue = model.FullPath;
         ModelPresetHelp.Text = $"{preset.Name}: {preset.ModelFile} — {preset.Description} " +
                                "Laufzeit, Anbieter und manuelle Hardwarewerte wurden nicht geändert.";
         SettingsError.Visibility = Visibility.Collapsed;
@@ -410,10 +461,13 @@ public partial class SettingsWindow : Window
         _previewOutput.Speak("Dies ist eine Stimmprobe von NOVA.");
     }
 
-    private void TestMicrophone_Click(object sender, RoutedEventArgs e)
+    private async void TestMicrophone_Click(object sender, RoutedEventArgs e)
     {
-        if (_microphoneTest is not null)
+        if (_microphoneTestRunning)
             return;
+
+        MemoryStream? waveStream = null;
+        CancellationTokenSource? cancellation = null;
         try
         {
             if (MicrophoneDeviceCombo.SelectedItem is not AudioDevice selectedDevice)
@@ -421,52 +475,55 @@ public partial class SettingsWindow : Window
                 ShowError("Es wurde kein aktives Mikrofon gefunden.");
                 return;
             }
-            var culture = CultureInfo.GetCultureInfo(RecognitionCultureCombo.SelectedValue as string ?? "de-DE");
-            var recognizer = new SpeechRecognitionEngine(culture);
-            _microphoneTest = recognizer;
-            _microphoneTestRecognized = false;
+            var cultureName = RecognitionCultureCombo.SelectedValue as string ?? "de-DE";
             _microphoneSession = new MicrophoneCaptureSession(
                 selectedDevice.Id, (int)Math.Round(MicrophoneVolumeSlider.Value));
-            recognizer.LoadGrammar(new DictationGrammar());
-            recognizer.SetInputToAudioStream(_microphoneSession.AudioStream, MicrophoneCaptureSession.SpeechFormat);
-            recognizer.SpeechRecognized += (_, args) => Dispatcher.Invoke(() =>
-            {
-                if (!string.IsNullOrWhiteSpace(args.Result.Text))
-                {
-                    _microphoneTestRecognized = true;
-                    MessageBox.Show(this, $"Erkannt:\n\n{args.Result.Text}", "Mikrofontest",
-                        MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            });
-            recognizer.RecognizeCompleted += (_, _) => Dispatcher.Invoke(() =>
-            {
-                if (ReferenceEquals(_microphoneTest, recognizer))
-                {
-                    _microphoneTest = null;
-                    recognizer.Dispose();
-                    _microphoneSession?.Dispose();
-                    _microphoneSession = null;
-                    if (!_microphoneTestRecognized)
-                        MessageBox.Show(this,
-                            "Es wurde keine Sprache erkannt. Prüfe Mikrofon, Eingangspegel und Erkennungssprache.",
-                            "Mikrofontest", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            });
-            MessageBox.Show(this, "Sprich jetzt einen kurzen Satz. Die Erkennung verwendet das Windows-Standardmikrofon.",
+            cancellation = new CancellationTokenSource();
+            _microphoneTestCancellation = cancellation;
+            _microphoneTestRunning = true;
+            if (sender is Button testButton)
+                testButton.IsEnabled = false;
+            MessageBox.Show(this, "Sprich jetzt bis zu 8 Sekunden einen kurzen Satz. Die Aufnahme startet nach diesem Hinweis.",
                 "Mikrofontest", MessageBoxButton.OK, MessageBoxImage.Information);
             _microphoneSession.Start();
-            recognizer.RecognizeAsync(RecognizeMode.Single);
+            await Task.Delay(TimeSpan.FromSeconds(8), cancellation.Token);
+            waveStream = await _microphoneSession.StopAndGetWaveAsync(cancellation.Token);
+            _microphoneSession.Dispose();
+            _microphoneSession = null;
+            var result = await SpeechRecognitionService.RecognizeWaveAsync(
+                waveStream, cultureName, 0, cancellation.Token);
+            if (!string.IsNullOrWhiteSpace(result.Text))
+                MessageBox.Show(this, $"Erkannt:\n\n{result.Text}", "Mikrofontest",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            else
+                MessageBox.Show(this,
+                    "Es wurde keine Sprache erkannt. Prüfe Mikrofon, Eingangspegel und Erkennungssprache.",
+                    "Mikrofontest", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException) when (cancellation?.IsCancellationRequested == true)
+        {
         }
         catch (Exception error) when (error is InvalidOperationException
                                       or ArgumentException
+                                      or IOException
                                       or NotSupportedException
+                                      or TimeoutException
                                       or System.Runtime.InteropServices.COMException)
         {
-            _microphoneTest?.Dispose();
-            _microphoneTest = null;
+            DiagnosticLog.TryWriteException("MicrophoneTest", error);
+            ShowError($"Mikrofontest konnte nicht gestartet werden: {error.Message}");
+        }
+        finally
+        {
+            waveStream?.Dispose();
             _microphoneSession?.Dispose();
             _microphoneSession = null;
-            ShowError($"Mikrofontest konnte nicht gestartet werden: {error.Message}");
+            _microphoneTestRunning = false;
+            if (ReferenceEquals(_microphoneTestCancellation, cancellation))
+                _microphoneTestCancellation = null;
+            cancellation?.Dispose();
+            if (sender is Button testButton)
+                testButton.IsEnabled = true;
         }
     }
 
@@ -598,6 +655,7 @@ public partial class SettingsWindow : Window
         _settings.AdditionalModelDirectories = ModelDirectory
             .NormalizeAdditionalDirectories(_settings.AdditionalModelDirectories).ToList();
         _settings.Theme = ThemeCombo.SelectedValue as string ?? "Dark";
+        _settings.AppLanguage = LanguageCombo.SelectedValue as string ?? "de";
         _settings.ModelFile = modelFile;
         if (!isLocal)
             CloudProviderCatalog.SaveModel(_settings, provider!, cloudModel);
@@ -605,7 +663,8 @@ public partial class SettingsWindow : Window
         _settings.VisionProjectorPath = visionProjectorPath;
         _settings.SystemPrompt = SystemPromptInput.Text.Trim();
         _settings.ContextLength = contextLength;
-        _settings.GpuLayers = gpuLayers;
+        _settings.AutoGpuLayers = AutoGpuLayersCheck.IsChecked == true;
+        _settings.GpuLayers = _settings.AutoGpuLayers ? Math.Max(1, gpuLayers) : gpuLayers;
         _settings.CpuThreads = cpuThreads;
         _settings.BatchSize = batchSize;
         _settings.PhysicalBatchSize = physicalBatch;

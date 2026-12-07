@@ -10,7 +10,8 @@
         <DataTemplate x:Key="ChatMessageTemplate" DataType="{x:Type local:ChatMessage}">
             <Grid Margin="0,7">
                 <Border HorizontalAlignment="{Binding IsUser, Converter={StaticResource UserAlignment}}"
-                        MaxWidth="640" Padding="15,11">
+                        MaxWidth="640" Padding="15,11"
+                        ToolTip="{Binding GenerationMetricsText}">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Background" Value="{DynamicResource AssistantBubbleBrush}" />
@@ -26,13 +27,98 @@
                     <StackPanel>
                         <TextBlock Text="{Binding Speaker}" FontSize="9" FontWeight="SemiBold"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,5" />
-                        <TextBlock Text="{Binding Content}" TextWrapping="Wrap" FontSize="14"
-                                   LineHeight="22" Foreground="{DynamicResource TextBrush}" />
+                        <TextBox Text="{Binding Content, Mode=OneWay}" IsReadOnly="True"
+                                 AcceptsReturn="True" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Disabled"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 BorderThickness="0" Padding="0" Background="Transparent"
+                                 FocusVisualStyle="{x:Null}" IsTabStop="False" FontSize="14"
+                                 Foreground="{DynamicResource TextBrush}" />
+                        <TextBlock Text="{Binding GenerationMetricsText}"
+                                   HorizontalAlignment="Right" FontSize="10"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,7,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasGenerationMetrics}" Value="True" />
+                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type Border}}}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="⧉  Kopieren" Tag="{Binding}" Click="CopyMessage_Click"
+                                    Margin="0,0,6,0" Padding="9,5" FontSize="11"
+                                    ToolTip="Antwort in die Zwischenablage kopieren">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="✎  Bearbeiten" Tag="{Binding}" Click="EditMessage_Click"
+                                    Margin="0,0,6,0" Padding="9,5" FontSize="11"
+                                    ToolTip="Nutzernachricht bearbeiten und Antwort neu erstellen">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanEdit}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="↻  Neu generieren" Tag="{Binding}"
+                                    Click="RegenerateMessage_Click" Margin="0,0,6,0"
+                                    Padding="9,5" FontSize="11"
+                                    ToolTip="Diese Antwort neu generieren">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanRegenerate}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="Antwort löschen" Tag="{Binding}"
+                                    Click="DeleteResponse_Click" Padding="9,5" FontSize="11"
+                                    ToolTip="Diese Antwort und folgende Nachrichten löschen">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanDelete}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
                         <Button Content="↻  Erneut versuchen" Tag="{Binding}" Click="RetryMessage_Click"
                                 HorizontalAlignment="Left" Margin="0,10,0,0" Padding="9,5"
                                 FontSize="11">
                             <Button.Style>
-                                <Style TargetType="Button">
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding CanRetry}" Value="True">
@@ -76,35 +162,79 @@
                             <TextBlock Text="Neuer Chat" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <TextBlock Text="VERLAUF" Margin="11,24,0,10" Foreground="{DynamicResource MutedBrush}"
-                               FontSize="10" FontWeight="SemiBold" />
-                    <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="ConversationList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type local:ConversationRecord}">
-                                    <Grid Margin="0,2">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Content="{Binding Title}" Tag="{Binding}"
-                                                Click="OpenConversation_Click" HorizontalContentAlignment="Left"
-                                                BorderThickness="0" Padding="9,8" FontSize="11"
-                                                ToolTip="{Binding Title}" />
-                                        <Button Grid.Column="1" Content="＋" Tag="{Binding}"
-                                                Click="UseConversationContext_Click" Padding="7,5"
-                                                BorderThickness="0" Foreground="{DynamicResource AccentBrush}"
-                                                ToolTip="Diese Unterhaltung mit ausdrücklicher Freigabe als KI-Kontext verwenden" />
-                                        <Button Grid.Column="2" Content="🗑" Tag="{Binding}"
-                                                Click="DeleteConversation_Click" Padding="7,5"
-                                                BorderThickness="0" Foreground="{DynamicResource MutedBrush}"
-                                                ToolTip="Diese Unterhaltung löschen" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                    <StackPanel x:Name="ChatConversationHistorySection">
+                        <TextBlock Text="VERLAUF" Margin="11,24,0,10"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="10" FontWeight="SemiBold" />
+                        <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ConversationList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ConversationRecord}">
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="{Binding Title}" Tag="{Binding}"
+                                                    Click="OpenConversation_Click" HorizontalContentAlignment="Left"
+                                                    BorderThickness="0" Padding="9,8" FontSize="11"
+                                                    ToolTip="{Binding Title}" />
+                                            <Button Grid.Column="1" Content="＋" Tag="{Binding}"
+                                                    Click="UseConversationContext_Click" Padding="7,5"
+                                                    BorderThickness="0" Foreground="{DynamicResource AccentBrush}"
+                                                    ToolTip="Diese Unterhaltung mit ausdrücklicher Freigabe als KI-Kontext verwenden" />
+                                            <Button Grid.Column="2" Content="🗑" Tag="{Binding}"
+                                                    Click="DeleteConversation_Click" Padding="7,5"
+                                                    BorderThickness="0" Foreground="{DynamicResource MutedBrush}"
+                                                    ToolTip="Diese Unterhaltung löschen" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                    <StackPanel x:Name="CoderConversationHistorySection" Visibility="Collapsed">
+                        <TextBlock Text="CODER-VERLAUF" Margin="11,24,0,5"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock Text="Unterhaltungen bleiben getrennt nach Projektordner gespeichert."
+                                   Margin="11,0,5,10" FontSize="9" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedBrush}" />
+                        <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="CoderConversationList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ConversationRecord}">
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Tag="{Binding}"
+                                                    Click="OpenCoderConversation_Click"
+                                                    HorizontalContentAlignment="Left"
+                                                    BorderThickness="0" Padding="9,7" FontSize="11"
+                                                    ToolTip="{Binding ProjectDirectory}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding ProjectDirectory}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               FontSize="9" Margin="0,3,0,0"
+                                                               Foreground="{DynamicResource MutedBrush}" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Grid.Column="1" Content="🗑" Tag="{Binding}"
+                                                    Click="DeleteCoderConversation_Click" Padding="7,5"
+                                                    BorderThickness="0"
+                                                    Foreground="{DynamicResource MutedBrush}"
+                                                    ToolTip="Diese Coder-Unterhaltung löschen" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
@@ -254,9 +384,16 @@
                         <DockPanel Margin="0,12,0,0">
                             <TextBlock Text="Lokales Modellprofil" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <ComboBox x:Name="ResearchModelCombo" Width="360" HorizontalAlignment="Left"
-                                      DisplayMemberPath="DisplayName" SelectedValuePath="ModelFile"
+                                      SelectedValuePath="ModelFile"
                                       SelectionChanged="ResearchModelCombo_SelectionChanged"
-                                      ToolTip="Das ausgewählte lokale Modell wird nur für Research geladen." />
+                                      ToolTip="Das ausgewählte lokale Modell wird nur für Research geladen.">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
                         </DockPanel>
                         <TextBlock x:Name="ResearchModelHelp" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedBrush}" FontSize="10" Margin="0,5,0,0" />
@@ -310,14 +447,28 @@
                                 Content="PDF exportieren" Padding="12,7" Click="ExportResearchPdf_Click"
                                 IsEnabled="False" />
                         <CheckBox x:Name="ResearchWebImagesCheckBox" DockPanel.Dock="Right"
-                                  Content="Webbilder" Margin="0,0,10,0" VerticalAlignment="Center"
-                                  ToolTip="Optional: sucht beim PDF-Export nach bis zu 20 frei lizenzierten Bildern in Wikimedia Commons. Nur der erzeugte Dokumenttitel wird als Suchbegriff übertragen; Quelle, Urheber und Lizenz werden im PDF genannt." />
+                                  Content="Fachgrafiken" Margin="0,0,10,0" VerticalAlignment="Center"
+                                  ToolTip="Optional: sucht in bis zu 8 Themenabschnitten nach je einer frei lizenzierten Fachgrafik. Gewöhnliche Fotos ohne Fachhinweise werden ausgeschlossen. Nur Überschriften der Zusammenfassung dienen als Suchthema; Quelle, Urheber und Lizenz stehen direkt beim jeweiligen Abschnitt." />
                         <Button x:Name="SummarizeResearchButton" Content="Zusammenfassung starten"
-                                Padding="12,7" Margin="0,0,8,0" Click="SummarizeResearch_Click" />
+                                Padding="12,7" Margin="0,0,8,0"
+                                Background="{DynamicResource AccentBrush}"
+                                Foreground="{DynamicResource AccentTextBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                Click="SummarizeResearch_Click" />
                     </DockPanel>
                     <StackPanel Grid.Row="1" Margin="0,0,0,8">
-                        <TextBlock Text="Dein Fokus für die Zusammenfassung" FontSize="11"
-                                   FontWeight="SemiBold" Margin="2,0,0,5" />
+                        <DockPanel Margin="2,0,0,5">
+                            <Button x:Name="ResearchFocusVoiceButton" DockPanel.Dock="Right"
+                                    Content="Diktieren" Padding="8,4" Margin="6,0,0,0"
+                                    Click="ResearchFocusVoice_Click"
+                                    ToolTip="Fokus per Mikrofon diktieren" />
+                            <Button x:Name="ResearchFocusResetButton" DockPanel.Dock="Right"
+                                    Content="Fokus leeren" Padding="8,4"
+                                    Click="ResetResearchFocus_Click"
+                                    ToolTip="Gespeicherten Fokus einschließlich Seitenwunsch zurücksetzen" />
+                            <TextBlock Text="Dein Fokus für die Zusammenfassung" FontSize="11"
+                                       FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
                         <TextBox x:Name="ResearchInstructionInput" MinHeight="54" MaxHeight="84"
                                  MaxLength="800" AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" Padding="9"
@@ -344,7 +495,7 @@
                 </Grid.RowDefinitions>
                 <DockPanel Grid.Row="0" Margin="2,0,2,12">
                     <Button x:Name="CoderNewChatButton" DockPanel.Dock="Right"
-                            Content="＋ Neuer Chat" Padding="10,6"
+                            Content="＋ Neuer Coder-Chat" Padding="10,6"
                             Click="NewCoderChat_Click" />
                     <TextBlock Text="Lokaler Coder" FontSize="22" FontWeight="SemiBold"
                                VerticalAlignment="Center" />
@@ -369,15 +520,24 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="135" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Text="Modellprofil" FontSize="11" FontWeight="SemiBold" />
+                                    <TextBlock Text="Haupt-Orchestrator" FontSize="11" FontWeight="SemiBold" />
                                     <ComboBox x:Name="CoderModelCombo" Grid.Row="1" Margin="0,5,0,0"
-                                              DisplayMemberPath="DisplayName" SelectedValuePath="ModelFile"
+                                              SelectedValuePath="ModelFile"
                                               SelectionChanged="CoderModelCombo_SelectionChanged"
-                                              ToolTip="Performance- und Qualitätsprofile für Codeaufgaben." />
+                                              ToolTip="Performance- und Qualitätsprofile für Codeaufgaben.">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
                                     <TextBlock x:Name="CoderModelLabel" Grid.Row="2"
                                                Text="Wähle ein verfügbares lokales Modellprofil."
                                                TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
@@ -385,13 +545,116 @@
                                     <TextBlock x:Name="CoderModelHelp" Grid.Row="3" TextWrapping="Wrap"
                                                Foreground="{DynamicResource MutedBrush}" FontSize="10"
                                                Margin="0,3,0,8" />
-                                    <Border Grid.Row="4" Height="1" Background="{DynamicResource BorderBrush}"
+                                    <StackPanel Grid.Row="4" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Sub-Agenten" FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                        Margin="6,0,0,0">
+                                                <Button x:Name="CoderSubagentReviewPresetButton"
+                                                        Content="Review" Tag="review"
+                                                        Padding="6,2" FontSize="9"
+                                                        ToolTip="Haupt-Coder implementiert; Sub-Agenten prüfen Vorschläge nacheinander."
+                                                        Click="CoderSubagentPreset_Click" />
+                                                <Button x:Name="CoderSubagentMeshPresetButton"
+                                                        Content="Mesh" Tag="mesh"
+                                                        Margin="3,0,0,0" Padding="6,2" FontSize="9"
+                                                        ToolTip="Sub-Agenten teilen die Aufgabe parallel auf und prüfen das integrierte Ergebnis."
+                                                        Click="CoderSubagentPreset_Click" />
+                                            </StackPanel>
+                                            <Button x:Name="AddCoderSubagentButton" Grid.Column="3"
+                                                    Content="＋" Padding="8,2" MinWidth="32"
+                                                    ToolTip="Sub-Agent hinzufügen"
+                                                    Click="AddCoderSubagent_Click" />
+                                        </Grid>
+                                        <StackPanel x:Name="CoderSubagentRowsPanel" Margin="0,4,0,0" />
+                                        <TextBlock Text="Review prüft nacheinander; Mesh teilt Aufgaben parallel auf. Änderungen bleiben unter NOVAs Kontrolle."
+                                                   TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                                                   FontSize="9" Margin="0,2,0,0" />
+                                        <TextBlock Text="Sub-Agenten werden anhand gespeicherter CPU-/GPU-Benchmarks zugewiesen. Chat-/Instruct-Modelle sind für strukturierte Reviews empfohlen, aber Coder-Modelle sind nicht zwingend."
+                                                   TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                                                   FontSize="9" Margin="0,2,0,0" />
+                                        <Grid Margin="0,5,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="CoderResourceEstimateText"
+                                                       Text="VRAM-Schätzung wird ermittelt …"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource MutedBrush}"
+                                                       FontSize="9" VerticalAlignment="Center" />
+                                            <Button x:Name="RefreshCoderResourceEstimateButton"
+                                                    Grid.Column="1" Content="↻" Height="24"
+                                                    VerticalAlignment="Center" Padding="5,1"
+                                                    MinWidth="25" Margin="4,0,0,0"
+                                                    ToolTip="VRAM-Status jetzt aktualisieren"
+                                                    Click="RefreshCoderResourceEstimate_Click" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <Border Grid.Row="5" Height="1" Background="{DynamicResource BorderBrush}"
                                             Margin="0,0,0,8" />
-                                    <TextBlock Grid.Row="5" Text="Projektordner" FontSize="11"
+                                    <TextBlock Grid.Row="6" Text="Projektordner" FontSize="11"
                                                FontWeight="SemiBold" />
-                                    <TextBox x:Name="CoderProjectDirectoryInput" Grid.Row="6" Margin="0,5,0,6"
-                                             ToolTip="Der Coder darf nur Dateien in diesem Ordner lesen und ändern." />
-                                    <Grid Grid.Row="7">
+                                    <Grid Grid.Row="7" Margin="0,5,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="CoderProjectDirectoryInput" Margin="0,0,6,0"
+                                                 ToolTip="Der Coder darf nur Dateien in diesem Ordner lesen und ändern." />
+                                        <Button x:Name="CoderBrowseProjectDirectoryButton" Grid.Column="1"
+                                                Content="Ordner wählen …" Padding="8,5"
+                                                Click="BrowseCoderProjectDirectory_Click" />
+                                    </Grid>
+                                    <StackPanel Grid.Row="8" Margin="0,0,0,6">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button x:Name="RemoveCoderContextFolderButton" DockPanel.Dock="Right"
+                                                    Content="−" Padding="8,3" MinWidth="30"
+                                                    ToolTip="Ausgewählte Kontextordner entfernen"
+                                                    Click="RemoveCoderContextFolders_Click" />
+                                            <Button x:Name="AddCoderContextFolderButton" DockPanel.Dock="Right"
+                                                    Content="＋" Padding="8,3" MinWidth="30"
+                                                    Margin="0,0,4,0" ToolTip="Kontextordner hinzufügen"
+                                                    Click="AddCoderContextFolder_Click" />
+                                            <TextBlock Text="Kontextordner (nur lesen)" FontSize="11"
+                                                       FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ListBox x:Name="CoderContextFoldersList" Height="70"
+                                                 SelectionMode="Extended"
+                                                 Background="{DynamicResource InputBrush}"
+                                                 BorderBrush="{DynamicResource BorderBrush}"
+                                                 Foreground="{DynamicResource TextBrush}"
+                                                 Padding="3"
+                                                 SelectionChanged="CoderContextFoldersList_SelectionChanged"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                            <ListBox.Template>
+                                                <ControlTemplate TargetType="ListBox">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}">
+                                                        <ScrollViewer Background="Transparent"
+                                                                      Focusable="False"
+                                                                      Padding="{TemplateBinding Padding}"
+                                                                      CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                                                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                                                            <ItemsPresenter />
+                                                        </ScrollViewer>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </ListBox.Template>
+                                        </ListBox>
+                                    </StackPanel>
+                                    <Grid Grid.Row="9">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
@@ -401,10 +664,6 @@
                                             <Button x:Name="CoderRefreshProjectFilesButton" DockPanel.Dock="Right"
                                                     Content="Aktualisieren" Padding="8,5"
                                                     Click="RefreshCoderProjectFiles_Click" />
-                                            <Button x:Name="CoderBrowseProjectDirectoryButton"
-                                                    Content="Ordner wählen …" Padding="8,5"
-                                                    Margin="0,0,6,0"
-                                                    Click="BrowseCoderProjectDirectory_Click" />
                                         </DockPanel>
                                         <DockPanel Grid.Row="1" Margin="0,4,0,5">
                                             <TextBlock Text="Projektdateien" FontSize="11"
@@ -421,9 +680,9 @@
                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                     </Grid>
-                                    <TextBlock Grid.Row="8" Text="Dateivorschau" FontSize="10"
+                                    <TextBlock Grid.Row="10" Text="Dateivorschau" FontSize="10"
                                                Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,3" />
-                                    <TextBox x:Name="CoderProjectFilePreview" Grid.Row="9" IsReadOnly="True"
+                                    <TextBox x:Name="CoderProjectFilePreview" Grid.Row="11" IsReadOnly="True"
                                              AcceptsReturn="True" TextWrapping="NoWrap"
                                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                              Padding="7" Background="{DynamicResource InputBrush}"
@@ -460,6 +719,140 @@
                                     </StackPanel>
                                 </Grid>
                             </TabItem>
+                            <TabItem x:Name="CoderAgentsTab" Header="Agenten">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Margin="8">
+                                        <TextBlock Text="Live-Agentenübersicht" FontSize="13"
+                                                   FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBlock Text="Aufgaben, Zuweisungen und Nachrichten des aktuellen Coder-Laufs."
+                                                   FontSize="9" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource MutedBrush}"
+                                                   Margin="0,0,0,8" />
+                                        <Canvas x:Name="CoderAgentGraphCanvas" MinWidth="270" Height="267">
+                                            <Line x:Name="CoderAgentLinkMainTo1" X1="135" Y1="58" X2="61" Y2="99"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Line x:Name="CoderAgentLinkMainTo2" X1="135" Y1="58" X2="209" Y2="99"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Line x:Name="CoderAgentLinkMainTo3" X1="135" Y1="58" X2="135" Y2="184"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Line x:Name="CoderAgentLink1To2" X1="121" Y1="129" X2="149" Y2="129"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Line x:Name="CoderAgentLink1To3" X1="61" Y1="149" X2="135" Y2="184"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Line x:Name="CoderAgentLink2To3" X1="209" Y1="149" X2="135" Y2="184"
+                                                  Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" />
+                                            <Border x:Name="CoderAgentMainCard" Canvas.Left="35" Canvas.Top="5"
+                                                    Width="200" Height="53" Padding="6"
+                                                    Background="{DynamicResource SurfaceBrush}"
+                                                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5"
+                                                    CornerRadius="7">
+                                                <StackPanel>
+                                                    <TextBlock Text="MAIN AGENT" FontSize="8" FontWeight="Bold"
+                                                               Foreground="{DynamicResource AccentBrush}" />
+                                                    <TextBlock x:Name="CoderAgentMainModelText"
+                                                               Text="Noch kein Modell ausgewählt"
+                                                               FontSize="9" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentMainStatusText" Text="Bereit"
+                                                               FontSize="8" Foreground="{DynamicResource MutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border x:Name="CoderAgentWorkerCard1" Canvas.Left="1" Canvas.Top="99"
+                                                    Width="120" Height="72" Padding="5"
+                                                    Background="{DynamicResource SurfaceBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                    CornerRadius="6">
+                                                <StackPanel>
+                                                    <TextBlock Text="SUB-AGENT 1" FontSize="8" FontWeight="Bold"
+                                                               Foreground="{DynamicResource MutedBrush}" />
+                                                    <TextBlock x:Name="CoderAgentWorkerName1" Text="Nicht konfiguriert"
+                                                               FontSize="8" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerStatus1" Text="Wartet"
+                                                               FontSize="8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerTask1" Text="—"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextWrapping="Wrap" MaxHeight="20" />
+                                                    <TextBlock x:Name="CoderAgentWorkerMetrics1" Text="Keine Messung"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border x:Name="CoderAgentWorkerCard2" Canvas.Left="149" Canvas.Top="99"
+                                                    Width="120" Height="72" Padding="5"
+                                                    Background="{DynamicResource SurfaceBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                    CornerRadius="6">
+                                                <StackPanel>
+                                                    <TextBlock Text="SUB-AGENT 2" FontSize="8" FontWeight="Bold"
+                                                               Foreground="{DynamicResource MutedBrush}" />
+                                                    <TextBlock x:Name="CoderAgentWorkerName2" Text="Nicht konfiguriert"
+                                                               FontSize="8" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerStatus2" Text="Wartet"
+                                                               FontSize="8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerTask2" Text="—"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextWrapping="Wrap" MaxHeight="20" />
+                                                    <TextBlock x:Name="CoderAgentWorkerMetrics2" Text="Keine Messung"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border x:Name="CoderAgentWorkerCard3" Canvas.Left="75" Canvas.Top="184"
+                                                    Width="120" Height="72" Padding="5"
+                                                    Background="{DynamicResource SurfaceBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                    CornerRadius="6">
+                                                <StackPanel>
+                                                    <TextBlock Text="SUB-AGENT 3" FontSize="8" FontWeight="Bold"
+                                                               Foreground="{DynamicResource MutedBrush}" />
+                                                    <TextBlock x:Name="CoderAgentWorkerName3" Text="Nicht konfiguriert"
+                                                               FontSize="8" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerStatus3" Text="Wartet"
+                                                               FontSize="8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CoderAgentWorkerTask3" Text="—"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextWrapping="Wrap" MaxHeight="20" />
+                                                    <TextBlock x:Name="CoderAgentWorkerMetrics3" Text="Keine Messung"
+                                                               FontSize="7" Foreground="{DynamicResource MutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Canvas>
+                                        <TextBlock x:Name="CoderAgentMainTaskText" Text="Warte auf einen Coder-Auftrag."
+                                                   FontSize="9" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource MutedBrush}"
+                                                   Margin="0,2,0,4" />
+                                        <TextBlock x:Name="CoderAgentConcurrencyText"
+                                                   Text="Gleichzeitig aktiv: 0 · Spitzenwert: 0"
+                                                   FontSize="9" FontWeight="SemiBold"
+                                                   Margin="0,0,0,10" />
+                                        <TextBlock Text="Kommunikation und Diagnostik" FontSize="11"
+                                                   FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBlock Text="Zeitstempel, Sender/Empfänger, Bearbeitungsdauer und Tokenrate."
+                                                   FontSize="8" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource MutedBrush}"
+                                                   Margin="0,0,0,5" />
+                                        <ListBox x:Name="CoderAgentActivityList" MinHeight="130" MaxHeight="220"
+                                                 Background="{DynamicResource InputBrush}"
+                                                 BorderBrush="{DynamicResource BorderBrush}"
+                                                 Foreground="{DynamicResource TextBrush}" Padding="4"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap"
+                                                               FontSize="8" Margin="0,2" />
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
                         </TabControl>
                     </Border>
                     <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center"
@@ -479,7 +872,7 @@
                                        Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                                        Visibility="Collapsed" />
                             <TextBlock x:Name="CoderStatusText"
-                                       Text="Wähle links einen Projektordner und beschreibe, was NOVA erstellen oder ändern soll."
+                                       Text="Leerer Projektordner: NOVA legt neue Dateien direkt an. Bestehende Dateien bleiben bis zu deiner Bestätigung geschützt; Builds und Webzugriffe fragen vorher nach."
                                        TextWrapping="Wrap" FontSize="10"
                                        Foreground="{DynamicResource MutedBrush}" />
                         </StackPanel>
@@ -490,6 +883,12 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
                         <StackPanel Grid.Row="2">
+                            <DockPanel Margin="0,0,0,5">
+                                <Button x:Name="CoderVoiceButton" DockPanel.Dock="Right"
+                                        Content="Diktieren" Padding="8,4"
+                                        Click="CoderVoice_Click"
+                                        ToolTip="Programmierauftrag per Mikrofon diktieren" />
+                            </DockPanel>
                             <TextBox x:Name="CoderInstructionInput" MinHeight="64" MaxHeight="150"
                                      AcceptsReturn="True" TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Auto" Padding="10"
@@ -503,6 +902,9 @@
                                            Foreground="{DynamicResource MutedBrush}" />
                                 <Button x:Name="CoderSendButton" DockPanel.Dock="Right"
                                         Content="Senden  ↑" Padding="14,8"
+                                        Background="{DynamicResource AccentBrush}"
+                                        Foreground="{DynamicResource AccentTextBrush}"
+                                        BorderBrush="{DynamicResource AccentBrush}"
                                         Click="SendCoderMessage_Click" />
                             </DockPanel>
                         </StackPanel>

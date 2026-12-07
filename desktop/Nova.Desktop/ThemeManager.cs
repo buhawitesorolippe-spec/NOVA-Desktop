@@ -19,55 +19,63 @@ internal static class ThemeManager
         var colors = isDark
             ? new Dictionary<string, Color>
             {
-                ["BackgroundBrush"] = Color.FromRgb(10, 10, 10),
-                ["SidebarBrush"] = Color.FromRgb(16, 16, 16),
-                ["SurfaceBrush"] = Color.FromRgb(27, 27, 27),
-                ["InputBrush"] = Color.FromRgb(23, 23, 23),
-                ["RaisedBrush"] = Color.FromRgb(32, 32, 32),
-                ["BorderBrush"] = Color.FromRgb(41, 41, 41),
-                ["TextBrush"] = Color.FromRgb(236, 236, 236),
-                ["MutedBrush"] = Color.FromRgb(146, 146, 146),
-                ["AccentBrush"] = Color.FromRgb(140, 183, 255),
-                ["AccentTextBrush"] = Color.FromRgb(16, 16, 16),
-                ["HoverBrush"] = Color.FromRgb(36, 36, 36),
-                ["SelectedBrush"] = Color.FromRgb(52, 68, 90),
+                ["BackgroundBrush"] = Color.FromRgb(16, 15, 24),
+                ["SidebarBrush"] = Color.FromRgb(20, 19, 34),
+                ["SurfaceBrush"] = Color.FromRgb(23, 22, 37),
+                ["InputBrush"] = Color.FromRgb(19, 18, 31),
+                ["RaisedBrush"] = Color.FromRgb(37, 34, 56),
+                ["BorderBrush"] = Color.FromRgb(48, 43, 66),
+                ["TextBrush"] = Color.FromRgb(248, 245, 254),
+                ["MutedBrush"] = Color.FromRgb(166, 160, 184),
+                ["AccentBrush"] = Color.FromRgb(167, 152, 255),
+                ["AccentTextBrush"] = Color.FromRgb(255, 255, 255),
+                ["HoverBrush"] = Color.FromRgb(48, 43, 71),
+                ["SelectedBrush"] = Color.FromRgb(56, 48, 82),
                 ["SelectedTextBrush"] = Color.FromRgb(255, 255, 255),
-                ["AssistantBubbleBrush"] = Color.FromRgb(29, 29, 29),
-                ["UserBubbleBrush"] = Color.FromRgb(37, 42, 50),
-                ["BrandIconBrush"] = Color.FromRgb(23, 27, 33),
-                ["BrandIconBorderBrush"] = Color.FromRgb(83, 104, 134),
-                ["ComposerBorderBrush"] = Color.FromRgb(48, 48, 48),
-                ["ControlGlyphBrush"] = Color.FromRgb(184, 184, 184),
-                ["SubtleTextBrush"] = Color.FromRgb(182, 201, 228),
-                ["ErrorBrush"] = Color.FromRgb(255, 143, 136)
+                ["AssistantBubbleBrush"] = Color.FromRgb(28, 26, 43),
+                ["UserBubbleBrush"] = Color.FromRgb(42, 38, 63),
+                ["BrandIconBrush"] = Color.FromRgb(36, 31, 57),
+                ["BrandIconBorderBrush"] = Color.FromRgb(112, 96, 165),
+                ["ComposerBorderBrush"] = Color.FromRgb(58, 51, 79),
+                ["ControlGlyphBrush"] = Color.FromRgb(208, 201, 225),
+                ["SubtleTextBrush"] = Color.FromRgb(208, 203, 225),
+                ["ErrorBrush"] = Color.FromRgb(255, 143, 153)
             }
             : new Dictionary<string, Color>
             {
-                ["BackgroundBrush"] = Color.FromRgb(247, 248, 250),
-                ["SidebarBrush"] = Color.FromRgb(238, 240, 244),
+                ["BackgroundBrush"] = Color.FromRgb(248, 246, 252),
+                ["SidebarBrush"] = Color.FromRgb(241, 238, 248),
                 ["SurfaceBrush"] = Color.FromRgb(255, 255, 255),
                 ["InputBrush"] = Color.FromRgb(255, 255, 255),
-                ["RaisedBrush"] = Color.FromRgb(243, 245, 248),
-                ["BorderBrush"] = Color.FromRgb(211, 216, 224),
-                ["TextBrush"] = Color.FromRgb(26, 29, 35),
-                ["MutedBrush"] = Color.FromRgb(95, 103, 115),
-                ["AccentBrush"] = Color.FromRgb(47, 103, 219),
+                ["RaisedBrush"] = Color.FromRgb(244, 241, 250),
+                ["BorderBrush"] = Color.FromRgb(218, 211, 230),
+                ["TextBrush"] = Color.FromRgb(33, 29, 43),
+                ["MutedBrush"] = Color.FromRgb(103, 94, 121),
+                ["AccentBrush"] = Color.FromRgb(111, 92, 219),
                 ["AccentTextBrush"] = Color.FromRgb(255, 255, 255),
-                ["HoverBrush"] = Color.FromRgb(231, 235, 241),
-                ["SelectedBrush"] = Color.FromRgb(220, 231, 250),
-                ["SelectedTextBrush"] = Color.FromRgb(23, 32, 51),
+                ["HoverBrush"] = Color.FromRgb(238, 233, 247),
+                ["SelectedBrush"] = Color.FromRgb(232, 224, 248),
+                ["SelectedTextBrush"] = Color.FromRgb(40, 31, 66),
                 ["AssistantBubbleBrush"] = Color.FromRgb(255, 255, 255),
-                ["UserBubbleBrush"] = Color.FromRgb(228, 235, 247),
-                ["BrandIconBrush"] = Color.FromRgb(229, 236, 247),
-                ["BrandIconBorderBrush"] = Color.FromRgb(184, 197, 216),
-                ["ComposerBorderBrush"] = Color.FromRgb(201, 205, 212),
-                ["ControlGlyphBrush"] = Color.FromRgb(83, 91, 103),
-                ["SubtleTextBrush"] = Color.FromRgb(53, 66, 83),
-                ["ErrorBrush"] = Color.FromRgb(180, 35, 24)
+                ["UserBubbleBrush"] = Color.FromRgb(242, 237, 250),
+                ["BrandIconBrush"] = Color.FromRgb(239, 233, 251),
+                ["BrandIconBorderBrush"] = Color.FromRgb(202, 189, 229),
+                ["ComposerBorderBrush"] = Color.FromRgb(210, 201, 225),
+                ["ControlGlyphBrush"] = Color.FromRgb(96, 86, 116),
+                ["SubtleTextBrush"] = Color.FromRgb(74, 63, 97),
+                ["ErrorBrush"] = Color.FromRgb(180, 35, 48)
             };
 
         foreach (var (key, color) in colors)
             application.Resources[key] = new SolidColorBrush(color);
+
+        application.Resources["BackgroundBrush"] = isDark
+            ? new LinearGradientBrush(Color.FromRgb(16, 15, 24), Color.FromRgb(23, 20, 34), 35)
+            : new LinearGradientBrush(Color.FromRgb(248, 246, 252), Color.FromRgb(241, 237, 249), 35);
+        application.Resources["AccentBrush"] = isDark
+            ? new LinearGradientBrush(Color.FromRgb(137, 118, 234), Color.FromRgb(211, 129, 184), 25)
+            : new LinearGradientBrush(Color.FromRgb(111, 92, 219), Color.FromRgb(196, 93, 146), 25);
+        application.Resources["AccentTextBrush"] = new SolidColorBrush(Colors.White);
 
         foreach (Window window in application.Windows)
         {

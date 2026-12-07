@@ -7,7 +7,7 @@ internal sealed class PermissionPromptWindow : Window
 {
     public PermissionPromptWindow(string title, string details)
     {
-        Title = "NOVA · Berechtigung";
+        Title = LocalizationManager.Translate("NOVA · Berechtigung");
         Width = 440;
         Height = 320;
         MinWidth = 440;
@@ -58,7 +58,7 @@ internal sealed class PermissionPromptWindow : Window
         };
         var skip = new Button
         {
-            Content = "Überspringen",
+            Content = LocalizationManager.Translate("Überspringen"),
             MinWidth = 105,
             Padding = new Thickness(12, 7, 12, 7),
             Margin = new Thickness(0, 0, 8, 0),
@@ -67,7 +67,7 @@ internal sealed class PermissionPromptWindow : Window
         skip.Click += (_, _) => DialogResult = false;
         var allow = new Button
         {
-            Content = "Ja",
+            Content = LocalizationManager.Translate("Ja"),
             MinWidth = 75,
             Padding = new Thickness(12, 7, 12, 7),
             IsDefault = true

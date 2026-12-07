@@ -12,18 +12,23 @@ public sealed class UserSettings
 
     public string Provider { get; set; } = "local";
     public string Theme { get; set; } = "Dark";
+    public string AppLanguage { get; set; } = "de";
     public Dictionary<string, string> CloudModels { get; set; } = [];
     public List<string> AdditionalModelDirectories { get; set; } = [];
     public string ModelFile { get; set; } = "";
     public string ResearchModelFile { get; set; } = "";
     public string ResearchInstruction { get; set; } = "";
     public string CoderModelFile { get; set; } = "";
+    public List<string> CoderSubagentModelFiles { get; set; } = [];
+    public string CoderSubagentMode { get; set; } = "review";
     public string CoderProjectDirectory { get; set; } = "";
+    public List<string> CoderContextDirectories { get; set; } = [];
     public string LlamaServerPath { get; set; } = "llama-server";
     public string VisionProjectorPath { get; set; } = "";
     public string SystemPrompt { get; set; } = "";
     public int ContextLength { get; set; } = 4096;
     public int GpuLayers { get; set; } = 99;
+    public bool AutoGpuLayers { get; set; } = true;
     public int CpuThreads { get; set; } = Math.Max(1, Environment.ProcessorCount - 1);
     public int BatchSize { get; set; } = 512;
     public int PhysicalBatchSize { get; set; } = 128;
@@ -56,6 +61,12 @@ public sealed class UserSettings
                 var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath)) ?? new UserSettings();
                 settings.CloudModels ??= [];
                 settings.AdditionalModelDirectories ??= [];
+                settings.CoderSubagentModelFiles ??= [];
+                settings.CoderSubagentMode =
+                    string.Equals(settings.CoderSubagentMode, "mesh", StringComparison.OrdinalIgnoreCase)
+                        ? "mesh"
+                        : "review";
+                settings.CoderContextDirectories ??= [];
                 return settings;
             }
         }

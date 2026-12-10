@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "toolchains": [
+    {
+      "key": "rust",
+      "name": "Rustup (Rust compiler and Cargo)",
+      "publisher": "The Rust Programming Language",
+      "wingetId": "Rustlang.Rustup",
+      "installNotes": "Installiert rustc, Cargo und rustup. Für WebAssembly-Ziele muss das passende Target separat über rustup hinzugefügt werden."
+    },
+    {
+      "key": "go",
+      "name": "Go Programming Language",
+      "publisher": "https://go.dev",
+      "wingetId": "GoLang.Go",
+      "installNotes": "Enthält Go-Compiler, Linker, Formatter und go-Buildwerkzeuge."
+    },
+    {
+      "key": "wix",
+      "name": "WiX Toolset 3",
+      "publisher": ".NET Foundation",
+      "wingetId": "WiXToolset.WiXToolset",
+      "installNotes": "Enthält WiX-Compiler und Linker; .wixproj-Dateien werden über MSBuild gebaut."
+    },
+    {
+      "key": "inno_setup",
+      "name": "Inno Setup",
+      "publisher": "jrsoftware.org",
+      "wingetId": "JRSoftware.InnoSetup",
+      "installNotes": "Enthält ISCC.exe zum Bauen von Windows-Installern aus .iss-Dateien."
+    }
+  ],
+  "manualToolchains": [
+    {
+      "key": "emscripten",
+      "name": "Emscripten SDK",
+      "publisher": "Emscripten Project",
+      "url": "https://emscripten.org/docs/getting_started/downloads.html",
+      "reason": "Für C/C++-Projekte mit WebAssembly-Ausgabe. Unter Windows muss Emscripten gemäß offizieller Anleitung eingerichtet werden."
+    },
+    {
+      "key": "android_ndk",
+      "name": "Android NDK",
+      "publisher": "Google",
+      "url": "https://developer.android.com/ndk/downloads",
+      "reason": "Nur erforderlich, wenn Android-Projekte nativen C/C++-Code enthalten; SDK-Manager-Lizenzbedingungen sind manuell zu prüfen."
+    }
+  ]
+}

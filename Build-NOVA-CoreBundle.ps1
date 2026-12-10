@@ -47,6 +47,8 @@ $requiredFiles = @(
     (Join-Path $dist "WpfMath-LICENSE.txt"),
     (Join-Path $dist "WpfMath-FONT-LICENSES.md"),
     (Join-Path $dist "THIRD-PARTY-NOTICES.md")
+) + @(
+    (Join-Path $PSScriptRoot "compatibility\CoderToolchains.json")
 ) + ($smallModelNames + $qualityModelName | ForEach-Object {
     Join-Path (Join-Path $dist "models") $_
 })
@@ -54,6 +56,26 @@ $requiredFiles = @(
 foreach ($file in $requiredFiles) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Erforderliche Paketdatei fehlt: $file"
+    }
+}
+
+$toolchainManifestPath = Join-Path $PSScriptRoot "compatibility\CoderToolchains.json"
+$toolchainManifest = Get-Content -LiteralPath $toolchainManifestPath -Raw | ConvertFrom-Json
+$expectedOptionalToolchains = @(
+    @{ Key = "rust"; WingetId = "Rustlang.Rustup"; Publisher = "The Rust Programming Language" },
+    @{ Key = "go"; WingetId = "GoLang.Go"; Publisher = "https://go.dev" },
+    @{ Key = "wix"; WingetId = "WiXToolset.WiXToolset"; Publisher = ".NET Foundation" },
+    @{ Key = "inno_setup"; WingetId = "JRSoftware.InnoSetup"; Publisher = "jrsoftware.org" }
+)
+if ($toolchainManifest.schemaVersion -ne 1 -or $toolchainManifest.toolchains.Count -ne $expectedOptionalToolchains.Count) {
+    throw "Der Part-3-Toolchain-Katalog hat ein ungültiges oder nicht unterstütztes Format."
+}
+foreach ($expectedToolchain in $expectedOptionalToolchains) {
+    $entry = $toolchainManifest.toolchains |
+        Where-Object { $_.key -eq $expectedToolchain.Key } |
+        Select-Object -First 1
+    if ($null -eq $entry -or $entry.wingetId -cne $expectedToolchain.WingetId -or $entry.publisher -cne $expectedToolchain.Publisher) {
+        throw "Der Part-3-Katalogeintrag '$($expectedToolchain.Key)' stimmt nicht mit der freigegebenen Paketquelle überein."
     }
 }
 
@@ -111,11 +133,13 @@ $runtimeLicenses = Get-ChildItem -LiteralPath $runtimeExecutable.Directory.FullN
 $stagingRoot = Join-Path $env:TEMP "NOVA-OfflineBundle-$([guid]::NewGuid().ToString('N'))"
 $partOne = Join-Path $stagingRoot "part1"
 $partTwo = Join-Path $stagingRoot "part2"
+$partThree = Join-Path $stagingRoot "part3"
 $outputCreated = $false
 
 try {
     New-Item -ItemType Directory -Path $partOne -Force | Out-Null
     New-Item -ItemType Directory -Path $partTwo -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $partThree "compatibility") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $partOne "models") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $partOne "speech-models") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $partOne "llama-runtimes\CPU") -Force | Out-Null
@@ -150,6 +174,8 @@ try {
 
     Copy-Item -LiteralPath (Join-Path (Join-Path $dist "models") $qualityModelName) `
         -Destination (Join-Path $partTwo "models")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "compatibility\CoderToolchains.json") `
+        -Destination (Join-Path $partThree "compatibility\CoderToolchains.json")
 
     Invoke-WebRequest -Uri "https://www.apache.org/licenses/LICENSE-2.0.txt" `
         -OutFile (Join-Path $partOne "LICENSES\Apache-2.0.txt")
@@ -165,8 +191,8 @@ try {
     @"
 NOVA Offline Bundle v$version
 
-Für die vollständige Offline-Installation beide GitHub-Release-Dateien in
-denselben Ordner herunterladen und beide ZIP-Dateien in denselben Zielordner
+Für die vollständige Offline-Installation alle drei GitHub-Release-Dateien in
+denselben Ordner herunterladen und alle drei ZIP-Dateien in denselben Zielordner
 entpacken. Danach Install-NOVA.cmd ausführen.
 
 Teil 1 enthält NOVA, die llama.cpp-CPU-Runtime, das kleine Qwen-Textmodell,
@@ -174,6 +200,11 @@ Bildmodelle samt Projektoren, das deutsche Vosk-Sprachmodell und Lizenzen.
 Teil 2 ergänzt das stärkere Qwen3.8-2B-Textmodell. NOVA wählt es beim ersten
 Start automatisch aus, wenn beide Teile entpackt wurden; sonst verwendet
 NOVA das mitgelieferte kleinere Qwen-Modell.
+
+Teil 3 ergänzt den lokalen Toolchain-Katalog für Rust, Go, WiX und Inno Setup.
+Compiler und SDKs werden nicht ungefragt mitgeliefert oder installiert. NOVA
+zeigt bei einer Installation den festgelegten Paketnamen und Herausgeber und
+fragt vorher ausdrücklich nach Zustimmung.
 
 Die erste Vosk-Nutzung entpackt das mitgelieferte Sprachmodell lokal. Dafür
 ist kein Netzwerkzugriff erforderlich. Chat, Research, Bildanalyse und
@@ -197,6 +228,24 @@ Entpacke diese ZIP-Datei in denselben Ordner wie Teil 1, bevor du
 Install-NOVA.cmd ausführst. Sie ergänzt das Qwen3.8-2B-Modell unter models.
 Die Modellauswahl in NOVA erkennt es automatisch.
 "@ | Set-Content -LiteralPath (Join-Path $partTwo "README-Quality-Model-Part2.txt") -Encoding UTF8
+
+    @"
+NOVA Offline Bundle v$version - Toolchain-Kompatibilität (Teil 3)
+
+Entpacke diese ZIP-Datei in denselben Ordner wie Teil 1 und Teil 2, bevor du
+Install-NOVA.cmd ausführst. Sie ergänzt den geprüften Katalog für Rust/Cargo,
+Go, WiX Toolset und Inno Setup. Die Compiler selbst werden nicht mitgeliefert.
+
+NOVA kann fehlende Pakete nach einer ausdrücklichen Bestätigung über winget
+installieren. Installer-, Lizenz- und UAC-Dialoge bleiben sichtbar und müssen
+vom Nutzer selbst geprüft und bestätigt werden. Emscripten und Android NDK
+werden mit ihren offiziellen Downloadseiten dokumentiert, aber manuell
+eingerichtet:
+- Emscripten: https://emscripten.org/docs/getting_started/downloads.html
+- Android NDK: https://developer.android.com/ndk/downloads
+
+iOS/macOS-Binaries und -Signierung erfordern macOS und Xcode.
+"@ | Set-Content -LiteralPath (Join-Path $partThree "README-Toolchain-Part3.txt") -Encoding UTF8
 
     @"
 NOVA Offline Bundle v$version - Modellquellen
@@ -238,12 +287,15 @@ Lizenz: Apache-2.0 (LICENSES/Apache-2.0.txt aus Teil 1)
     $outputCreated = $true
     $partOneZip = Join-Path $output "NOVA-Desktop-v$version-windows-x64-part1-offline.zip"
     $partTwoZip = Join-Path $output "NOVA-Desktop-v$version-windows-x64-part2-quality-model.zip"
+    $partThreeZip = Join-Path $output "NOVA-Desktop-v$version-windows-x64-part3-toolchains.zip"
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
         $partOne, $partOneZip, [System.IO.Compression.CompressionLevel]::NoCompression, $false)
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
         $partTwo, $partTwoZip, [System.IO.Compression.CompressionLevel]::NoCompression, $false)
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $partThree, $partThreeZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-    foreach ($archive in @($partOneZip, $partTwoZip)) {
+    foreach ($archive in @($partOneZip, $partTwoZip, $partThreeZip)) {
         $length = (Get-Item -LiteralPath $archive).Length
         if ($length -ge $maxReleaseAssetBytes) {
             throw "Release-Datei überschreitet das GitHub-Limit von 2 GiB: $archive ($length Bytes)."
@@ -256,25 +308,27 @@ Lizenz: Apache-2.0 (LICENSES/Apache-2.0.txt aus Teil 1)
     @"
 NOVA Offline Release Candidate v$version
 
-Beide Dateien herunterladen:
+Alle drei Dateien herunterladen:
 - $(Split-Path -Leaf $partOneZip)
 - $(Split-Path -Leaf $partTwoZip)
+- $(Split-Path -Leaf $partThreeZip)
 
-Beide ZIP-Dateien in denselben Ordner entpacken und anschließend
+Alle drei ZIP-Dateien in denselben Ordner entpacken und anschließend
 Install-NOVA.cmd starten. Keine GGUF-Modelle, llama.cpp-Runtime oder
 Vosk-Sprachmodell-Dateien müssen separat beschafft werden.
 
-Jede ZIP-Datei liegt unter 2 GiB und kann daher einzeln als GitHub-Release-
+Teil 3 ergänzt den geprüften Toolchain-Katalog; Compiler/SDKs werden nur nach
+Bestätigung nachinstalliert. Jede ZIP-Datei liegt unter 2 GiB und kann einzeln als GitHub-Release-
 Asset hochgeladen werden. Dieses Skript veröffentlicht nichts auf GitHub.
 "@ | Set-Content -LiteralPath (Join-Path $output "README-Offline-Release.txt") -Encoding UTF8
 
-    $totalBytes = (Get-ChildItem -LiteralPath $output -File |
-        Measure-Object -Property Length -Sum).Sum
     Write-Host "Offline-Release-Kandidat erstellt: $output"
-    Write-Host ("Gesamtgröße beider ZIP-Dateien: {0:N2} GiB" -f (
-        ((Get-Item -LiteralPath $partOneZip).Length + (Get-Item -LiteralPath $partTwoZip).Length) / 1GB))
+    Write-Host ("Gesamtgröße der drei ZIP-Dateien: {0:N2} GiB" -f (
+        ((Get-Item -LiteralPath $partOneZip).Length + (Get-Item -LiteralPath $partTwoZip).Length +
+         (Get-Item -LiteralPath $partThreeZip).Length) / 1GB))
     Write-Host ("Teil 1: {0:N2} GiB" -f ((Get-Item -LiteralPath $partOneZip).Length / 1GB))
     Write-Host ("Teil 2: {0:N2} GiB" -f ((Get-Item -LiteralPath $partTwoZip).Length / 1GB))
+    Write-Host ("Teil 3: {0:N2} GiB" -f ((Get-Item -LiteralPath $partThreeZip).Length / 1GB))
     Write-Host "GitHub wurde nicht verändert."
 }
 catch {

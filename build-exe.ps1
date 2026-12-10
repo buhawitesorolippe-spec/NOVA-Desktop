@@ -63,6 +63,11 @@ foreach ($kind in @("CPU", "CUDA", "Vulkan")) {
 Copy-Item -Force (Join-Path $PSScriptRoot ".env.example") (Join-Path $output ".env.example")
 Copy-Item -Force (Join-Path $PSScriptRoot "Install-NOVA.ps1") (Join-Path $output "Install-NOVA.ps1")
 Copy-Item -Force (Join-Path $PSScriptRoot "Install-NOVA.cmd") (Join-Path $output "Install-NOVA.cmd")
+$compatibility = Join-Path $output "compatibility"
+New-Item -ItemType Directory -Force -Path $compatibility | Out-Null
+Copy-Item -Force `
+    (Join-Path $PSScriptRoot "compatibility\CoderToolchains.json") `
+    (Join-Path $compatibility "CoderToolchains.json")
 Write-Host "Fertig: $output\$assemblyName.exe"
 Write-Host "Installer starten: $output\Install-NOVA.cmd"
 Write-Host "Lege GGUF-Dateien in $models"

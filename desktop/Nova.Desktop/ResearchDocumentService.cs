@@ -16,10 +16,11 @@ internal static class ResearchDocumentService
 {
     private const int MaxPdfPages = 300;
 
-    public static PdfTextResult ReadPdfText(string path, int maxCharacters)
+    public static PdfTextResult ReadPdfText(string path, int maxCharacters, int maxEmbeddedImages)
     {
         using var document = PdfDocument.Open(path);
         var text = new StringBuilder();
+        var images = new List<PdfImageContent>();
         var pagesRead = 0;
         var hasText = false;
         var truncated = false;
@@ -30,7 +31,29 @@ internal static class ResearchDocumentService
 
             var pageText = page.Text;
             if (string.IsNullOrWhiteSpace(pageText))
+            {
+                foreach (var image in page.GetImages())
+                {
+                    if (images.Count >= maxEmbeddedImages)
+                        throw new InvalidDataException(
+                            $"„{Path.GetFileName(path)}“ enthält mehr als {maxEmbeddedImages} bildbasierte Seiten. " +
+                            "Bitte teile das PDF vor der Analyse auf.");
+
+                    if (image.TryGetPng(out var pngBytes))
+                    {
+                        images.Add(new PdfImageContent(page.Number, "image/png", pngBytes));
+                        continue;
+                    }
+
+                    var rawBytes = image.RawMemory.ToArray();
+                    if (rawBytes.Length >= 3
+                        && rawBytes[0] == 0xff
+                        && rawBytes[1] == 0xd8
+                        && rawBytes[2] == 0xff)
+                        images.Add(new PdfImageContent(page.Number, "image/jpeg", rawBytes));
+                }
                 continue;
+            }
             hasText = true;
             if (truncated || text.Length >= maxCharacters)
             {
@@ -59,11 +82,11 @@ internal static class ResearchDocumentService
         }
 
         var result = text.ToString();
-        if (!hasText)
+        if (!hasText && images.Count == 0)
             throw new InvalidDataException(
-                $"„{Path.GetFileName(path)}“ enthält keinen auslesbaren Text. Bildbasierte PDFs benötigen OCR, das NOVA nicht ausführt.");
+                $"„{Path.GetFileName(path)}“ enthält weder auslesbaren Text noch unterstützte eingebettete PNG-/JPEG-Seitenbilder.");
 
-        return new PdfTextResult(result, truncated);
+        return new PdfTextResult(result, truncated, images);
     }
 
     public static byte[] CreateSummaryPdf(
@@ -85,21 +108,37 @@ internal static class ResearchDocumentService
 
         if (illustrations is { Count: > 0 })
         {
-            foreach (var illustration in illustrations)
+            for (var illustrationIndex = 0; illustrationIndex < illustrations.Count; illustrationIndex++)
             {
+                var illustration = illustrations[illustrationIndex];
                 var headingIndex = blocks.FindIndex(block =>
-                    (block.Kind is BlockKind.Heading or BlockKind.Subheading or BlockKind.MinorHeading)
+                    (block.Kind is BlockKind.Title or BlockKind.Heading or BlockKind.Subheading or BlockKind.MinorHeading)
                     && NormalizeTopicHeading(block.Text).Equals(
                         NormalizeTopicHeading(illustration.TopicHeading), StringComparison.OrdinalIgnoreCase));
+                if (illustrationIndex == 0)
+                {
+                    var documentTitleIndex = blocks.FindIndex(block => block.Kind == BlockKind.Title);
+                    if (documentTitleIndex >= 0)
+                    {
+                        headingIndex = documentTitleIndex;
+                        if (documentTitleIndex + 1 < blocks.Count
+                            && blocks[documentTitleIndex + 1] is
+                                { Kind: BlockKind.Quote, Text: "Lernzusammenfassung" })
+                            headingIndex++;
+                    }
+                }
                 if (headingIndex < 0)
                     continue;
 
                 blocks.Insert(headingIndex + 1,
                     new DocumentBlock(BlockKind.Image, "", Image: illustration.Image));
+                var licenseUrl = illustration.License.Contains("CC BY-SA", StringComparison.OrdinalIgnoreCase)
+                    ? " (https://creativecommons.org/licenses/by-sa/4.0/)"
+                    : "";
                 blocks.Insert(headingIndex + 2,
                     new DocumentBlock(
                         BlockKind.Quote,
-                        $"{illustration.Title} — Urheber: {illustration.Creator} — Lizenz: {illustration.License} — " +
+                        $"{illustration.Title} — Urheber: {illustration.Creator} — Lizenz: {illustration.License}{licenseUrl} — " +
                         $"Quelle: {illustration.SourceUrl}"));
             }
         }
@@ -201,7 +240,7 @@ internal static class ResearchDocumentService
     {
         var cleaned = Regex.Replace(title ?? "", @"\s+", " ").Trim();
         if (cleaned.Length == 0)
-            return "Research-Dossier";
+            return "Lernzusammenfassung";
         return cleaned.Length > 90 ? cleaned[..90].TrimEnd() : cleaned;
     }
 
@@ -822,5 +861,10 @@ internal static class ResearchDocumentService
     private static void WriteAscii(Stream output, string text) =>
         output.Write(Encoding.ASCII.GetBytes(text));
 
-    internal sealed record PdfTextResult(string Text, bool Truncated);
+    internal sealed record PdfImageContent(int PageNumber, string MimeType, byte[] Bytes);
+
+    internal sealed record PdfTextResult(
+        string Text,
+        bool Truncated,
+        IReadOnlyList<PdfImageContent> Images);
 }

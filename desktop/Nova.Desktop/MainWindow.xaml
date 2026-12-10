@@ -377,8 +377,8 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Margin="0,0,0,18">
-                    <TextBlock Text="Research-Dossier" FontSize="22" FontWeight="SemiBold" />
-                    <TextBlock Text="Erstellt aus bis zu 50 Quellen ein strukturiertes Dokument mit Management-Zusammenfassung, Themenübersicht, detaillierten Themenkapiteln, Unterthemen, wichtigen Begriffen und Zusammenhängen sowie Quellen- und Grenzhinweisen. Die Zusammenfassung bleibt bearbeitbar und kann anschließend als gestaltetes PDF exportiert werden. PDFs dürfen jeweils bis zu 300 Seiten umfassen; insgesamt werden höchstens 10.000.000 Textzeichen verarbeitet. Audio wird mit Vosk lokal transkribiert. Wähle lokal oder den Cloudanbieter aus den Einstellungen; vor einer Cloudübertragung fragt NOVA ausdrücklich nach."
+                    <TextBlock Text="Lernzusammenfassung" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock Text="Erstellt aus bis zu 50 Dateien, öffentlichen Webseiten-URLs und optional offen lizenzierten Webquellen. Ordner werden rekursiv durchsucht; PDFs mit Text sowie bildbasierte PDF-Seiten und separate Bilder werden ausgewertet. Themen stehen direkt im Titel; Fachgrafiken werden immer ergänzt und das Ergebnis kann vor dem PDF-Export bearbeitet werden. PDFs dürfen jeweils bis zu 300 Seiten umfassen; insgesamt werden höchstens 10.000.000 Textzeichen verarbeitet. Audio wird mit Vosk lokal transkribiert. Wähle lokal oder den Cloudanbieter aus den Einstellungen; vor einer Cloudübertragung fragt NOVA ausdrücklich nach."
                                TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,7,0,0" />
                     <StackPanel x:Name="ResearchLocalModelOptions">
                         <DockPanel Margin="0,12,0,0">
@@ -415,22 +415,88 @@
                                    VerticalAlignment="Center" Visibility="Collapsed" />
                     </DockPanel>
                 </StackPanel>
-                <DockPanel Grid.Row="1" Margin="0,0,0,12">
-                    <Button x:Name="ResearchAddFilesButton" DockPanel.Dock="Right"
-                            Content="＋  Dateien auswählen" Padding="13,8"
-                            Click="AddResearchFiles_Click" />
-                    <Button x:Name="ClearResearchFilesButton" DockPanel.Dock="Right"
-                            Content="Auswahl leeren" Padding="10,8" Margin="0,0,8,0"
-                            Click="ClearResearchFiles_Click" />
-                    <TextBlock x:Name="ResearchFilesLabel" Text="Noch keine Dateien ausgewählt"
-                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-                </DockPanel>
+                <Grid Grid.Row="1" Margin="0,0,0,12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="9" Padding="11" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Dokumente hinzufügen" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="Einzelne Dateien oder unterstützte Dateien aus einem Ordner."
+                                           FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                           Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Grid Grid.Row="1" Margin="0,9,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="ResearchAddFilesButton" Grid.Column="0"
+                                        Content="＋  Dateien auswählen" Padding="11,7"
+                                        Click="AddResearchFiles_Click" />
+                                <Button x:Name="ResearchAddFolderButton" Grid.Column="1"
+                                        Content="Ordner auswählen" Padding="11,7" Margin="6,0,0,0"
+                                        Click="AddResearchFolder_Click"
+                                        ToolTip="Unterstützte Dateien in einem Ordner und seinen Unterordnern hinzufügen" />
+                                <TextBlock x:Name="ResearchFilesLabel" Grid.Column="2" Text="Noch keine Eingaben"
+                                           VerticalAlignment="Center" Margin="10,0,0,0"
+                                           Foreground="{DynamicResource MutedBrush}" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="9" Padding="11">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Webseiten hinzufügen" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="Öffentliche Webseiten-URLs als Research-Quellen erfassen."
+                                           FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                           Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Grid Grid.Row="1" Margin="0,9,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="ResearchUrlInput" Grid.Column="0" MinHeight="32" Padding="8,5"
+                                         VerticalContentAlignment="Center"
+                                         Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextBrush}"
+                                         BorderBrush="{DynamicResource BorderBrush}"
+                                         ToolTip="Öffentliche http(s)-URL einer Webseite hinzufügen" />
+                                <Button x:Name="ResearchAddUrlButton" Grid.Column="1"
+                                        Content="URL hinzufügen" Padding="11,7" Margin="8,0,0,0"
+                                        Click="AddResearchUrl_Click" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
                 <Grid Grid.Row="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Text="Eingaben" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,7" />
+                    <DockPanel Grid.Row="0" Margin="2,0,0,7">
+                        <Button x:Name="ClearResearchFilesButton" DockPanel.Dock="Right"
+                                Content="Auswahl leeren" Padding="9,5" Margin="6,0,0,0"
+                                Click="ClearResearchFiles_Click" />
+                        <Button x:Name="ResearchRemoveInputButton" DockPanel.Dock="Right"
+                                Content="Eintrag entfernen" Padding="9,5" Margin="6,0,0,0"
+                                Click="RemoveResearchInput_Click" />
+                        <TextBlock Text="Quellenliste" FontSize="11" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
                     <ListBox x:Name="ResearchFilesList" Grid.Row="1" Background="{DynamicResource InputBrush}"
                              BorderBrush="{DynamicResource BorderBrush}" Foreground="{DynamicResource TextBrush}"
                              Padding="6" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
@@ -446,9 +512,13 @@
                         <Button x:Name="ExportResearchPdfButton" DockPanel.Dock="Right"
                                 Content="PDF exportieren" Padding="12,7" Click="ExportResearchPdf_Click"
                                 IsEnabled="False" />
-                        <CheckBox x:Name="ResearchWebImagesCheckBox" DockPanel.Dock="Right"
-                                  Content="Fachgrafiken" Margin="0,0,10,0" VerticalAlignment="Center"
-                                  ToolTip="Optional: sucht in bis zu 8 Themenabschnitten nach je einer frei lizenzierten Fachgrafik. Gewöhnliche Fotos ohne Fachhinweise werden ausgeschlossen. Nur Überschriften der Zusammenfassung dienen als Suchthema; Quelle, Urheber und Lizenz stehen direkt beim jeweiligen Abschnitt." />
+                        <CheckBox x:Name="ResearchGraphicsCheckBox" DockPanel.Dock="Right"
+                                  Content="Fachgrafiken" IsChecked="False"
+                                  Margin="0,0,10,0" VerticalAlignment="Center"
+                                  ToolTip="Optional: Wenn aktiviert, fügt NOVA zu den Themenabschnitten lokale Fachdiagramme hinzu und ergänzt passende frei lizenzierte Commons-Grafiken. Die lokalen Diagramme bleiben auch ohne Internet verfügbar; Quellen, Urheber und Lizenzen werden im PDF genannt." />
+                        <CheckBox x:Name="ResearchOpenWebSourcesCheckBox" DockPanel.Dock="Right"
+                                  Content="Offene Webquellen" Margin="0,0,10,0" VerticalAlignment="Center"
+                                  ToolTip="Optional: durchsucht ausschließlich die deutschsprachige Wikipedia (CC BY-SA 4.0). NOVA überträgt nur dein Thema, nie Inhalte deiner PDF-Dateien, an die Suche. Die Texte bleiben urheberrechtlich geschützt; bei Weitergabe gelten Namensnennung und ShareAlike. Quellen, Lizenz und Versionsverlauf werden im Dokument angegeben." />
                         <Button x:Name="SummarizeResearchButton" Content="Zusammenfassung starten"
                                 Padding="12,7" Margin="0,0,8,0"
                                 Background="{DynamicResource AccentBrush}"
@@ -474,14 +544,14 @@
                                  VerticalScrollBarVisibility="Auto" Padding="9"
                                  Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextBrush}"
                                  BorderBrush="{DynamicResource BorderBrush}"
-                                 ToolTip="Optional: gewünschte Schwerpunkte, Detailtiefe oder Ausgabeform, zum Beispiel Stichpunkte mit Definitionen und Beispielen." />
+                                 ToolTip="Fokus, Detailtiefe oder Ausgabeform; erforderlich, wenn Offene Webquellen aktiviert ist. Beispiel: Buchführungspflicht nach HGB und AO." />
                     </StackPanel>
                     <TextBox x:Name="ResearchSummaryText" Grid.Row="2" MinHeight="110" MaxHeight="270"
                              AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                              Padding="12" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextBrush}"
                              BorderBrush="{DynamicResource BorderBrush}"
-                             ToolTip="Das vollständige Research-Dossier kann vor dem PDF-Export bearbeitet werden. Überschriften mit #, ## und ### werden im PDF als Hierarchie formatiert." />
-                    <TextBlock Grid.Row="3" Text="Unterstützt: PDF, Text/Markdown/Code, PNG/JPEG/WebP sowie WAV/MP3/M4A/AAC/WMA/FLAC. Audio wird lokal mit Vosk transkribiert. Bei Cloudauswahl wird auch das Transkript nur nach Bestätigung übertragen. Video und YouTube werden nicht transkribiert."
+                             ToolTip="Die vollständige Lernzusammenfassung kann vor dem PDF-Export bearbeitet werden. Überschriften mit #, ## und ### werden im PDF als Hierarchie formatiert." />
+                    <TextBlock Grid.Row="3" Text="Unterstützt: PDF (Text und eingebettete Bildseiten), Text/Markdown/Code, PNG/JPEG/WebP, WAV/MP3/M4A/AAC/WMA/FLAC sowie öffentliche Webseiten-URLs. Bilder werden mit dem ausgewählten Vision-Modell oder dem lokalen Vision-Fallback analysiert. Audio wird lokal mit Vosk transkribiert. Bei Cloudauswahl werden Inhalte nur nach Bestätigung übertragen. Video und YouTube werden nicht transkribiert."
                                TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource MutedBrush}"
                                Margin="2,8,2,0" />
                 </Grid>
@@ -872,7 +942,7 @@
                                        Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                                        Visibility="Collapsed" />
                             <TextBlock x:Name="CoderStatusText"
-                                       Text="Leerer Projektordner: NOVA legt neue Dateien direkt an. Bestehende Dateien bleiben bis zu deiner Bestätigung geschützt; Builds und Webzugriffe fragen vorher nach."
+                                       Text="Der Autonomiemodus am Eingabefeld steuert Dateiänderungen und Builds. Installationen, Löschungen und Webzugriffe benötigen immer deine Freigabe."
                                        TextWrapping="Wrap" FontSize="10"
                                        Foreground="{DynamicResource MutedBrush}" />
                         </StackPanel>
@@ -888,6 +958,19 @@
                                         Content="Diktieren" Padding="8,4"
                                         Click="CoderVoice_Click"
                                         ToolTip="Programmierauftrag per Mikrofon diktieren" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Autonomie" FontSize="10"
+                                               Foreground="{DynamicResource MutedBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,7,0" />
+                                    <ComboBox x:Name="CoderAutonomyCombo" Width="175" Height="28"
+                                              SelectedValuePath="Tag"
+                                              SelectionChanged="CoderAutonomyCombo_SelectionChanged"
+                                              ToolTip="Manual: vor Änderungen und Builds fragen. Größtenteils autonom: neue Dateien und Builds selbstständig, bestehende Dateien nach Freigabe. Autopilot: Änderungen und Builds im ausgewählten Projekt automatisch. Installationen, Löschungen und Webzugriffe fragen immer nach.">
+                                        <ComboBoxItem Content="Manual Permissions" Tag="manual" />
+                                        <ComboBoxItem Content="Mostly autonomous" Tag="mostly_autonomous" />
+                                        <ComboBoxItem Content="Full Autopilot" Tag="full_autopilot" />
+                                    </ComboBox>
+                                </StackPanel>
                             </DockPanel>
                             <TextBox x:Name="CoderInstructionInput" MinHeight="64" MaxHeight="150"
                                      AcceptsReturn="True" TextWrapping="Wrap"

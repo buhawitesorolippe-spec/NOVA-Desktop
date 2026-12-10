@@ -253,14 +253,6 @@ internal static class WikimediaCommonsService
                     break;
             }
 
-            if (rawCandidateCount > 0
-                && !illustrations.Any(illustration =>
-                    illustration.TopicHeading.Equals(topic, StringComparison.OrdinalIgnoreCase)))
-            {
-                warnings.Add(
-                    $"Commons lieferte {rawCandidateCount} Suchtreffer zu „{topic}“, aber keine passende lizenzierte Fachgrafik. " +
-                    $"{candidateCount} Treffer erfüllten Metadaten-/Lizenzprüfungen; {filteredCandidateCount} davon fehlten visuelle oder thematische Hinweise.");
-            }
         }
 
         return CompleteSearch();

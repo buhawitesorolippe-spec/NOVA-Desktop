@@ -21,6 +21,7 @@ public sealed class UserSettings
     public string CoderModelFile { get; set; } = "";
     public List<string> CoderSubagentModelFiles { get; set; } = [];
     public string CoderSubagentMode { get; set; } = "review";
+    public string CoderAutonomyMode { get; set; } = "manual";
     public string CoderProjectDirectory { get; set; } = "";
     public List<string> CoderContextDirectories { get; set; } = [];
     public string LlamaServerPath { get; set; } = "llama-server";
@@ -66,6 +67,12 @@ public sealed class UserSettings
                     string.Equals(settings.CoderSubagentMode, "mesh", StringComparison.OrdinalIgnoreCase)
                         ? "mesh"
                         : "review";
+                settings.CoderAutonomyMode = (settings.CoderAutonomyMode ?? "").ToLowerInvariant() switch
+                {
+                    "mostly_autonomous" => "mostly_autonomous",
+                    "full_autopilot" => "full_autopilot",
+                    _ => "manual"
+                };
                 settings.CoderContextDirectories ??= [];
                 return settings;
             }

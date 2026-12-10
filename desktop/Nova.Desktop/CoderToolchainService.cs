@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace Nova.Desktop;
@@ -19,8 +20,26 @@ internal sealed record CoderProjectTaskPlan(
 
 internal static class CoderToolchainService
 {
-    private static readonly IReadOnlyDictionary<string, CoderToolchainPackage> Packages =
-        new Dictionary<string, CoderToolchainPackage>(StringComparer.OrdinalIgnoreCase)
+    private sealed record OptionalToolchainManifest(
+        int SchemaVersion, List<OptionalToolchainEntry> Toolchains);
+
+    private sealed record OptionalToolchainEntry(
+        string Key, string Name, string Publisher, string WingetId, string InstallNotes);
+
+    private static readonly IReadOnlyDictionary<string, (string WingetId, string Publisher)> ApprovedOptionalPackages =
+        new Dictionary<string, (string WingetId, string Publisher)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["rust"] = ("Rustlang.Rustup", "The Rust Programming Language"),
+            ["go"] = ("GoLang.Go", "https://go.dev"),
+            ["wix"] = ("WiXToolset.WiXToolset", ".NET Foundation"),
+            ["inno_setup"] = ("JRSoftware.InnoSetup", "jrsoftware.org")
+        };
+
+    private static readonly IReadOnlyDictionary<string, CoderToolchainPackage> Packages = LoadPackages();
+
+    private static Dictionary<string, CoderToolchainPackage> LoadPackages()
+    {
+        var packages = new Dictionary<string, CoderToolchainPackage>(StringComparer.OrdinalIgnoreCase)
         {
             ["python"] = new(
                 "python", "Python 3.13", "Python Software Foundation",
@@ -50,6 +69,52 @@ internal static class CoderToolchainService
                 "Google.AndroidStudio",
                 "Android SDK und Plattformen anschließend im SDK Manager auswählen; Lizenzdialoge selbst prüfen.")
         };
+        var manifestPath = Path.Combine(
+            AppContext.BaseDirectory, "compatibility", "CoderToolchains.json");
+        if (!File.Exists(manifestPath))
+            return packages;
+
+        var manifestInfo = new FileInfo(manifestPath);
+        if (manifestInfo.Length > 128 * 1024)
+            throw new InvalidDataException("Der Toolchain-Katalog aus Part 3 überschreitet 128 KB.");
+
+        OptionalToolchainManifest manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<OptionalToolchainManifest>(
+                           File.ReadAllText(manifestPath),
+                           new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                       ?? throw new JsonException("Der Katalog ist leer.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException(
+                $"Der Toolchain-Katalog aus Part 3 ist ungültig: {error.Message}", error);
+        }
+
+        if (manifest.SchemaVersion != 1 || manifest.Toolchains is null)
+            throw new InvalidDataException("Der Toolchain-Katalog aus Part 3 verwendet ein unbekanntes Format.");
+
+        foreach (var entry in manifest.Toolchains)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Key)
+                || !ApprovedOptionalPackages.TryGetValue(entry.Key, out var approvedPackage)
+                || !string.Equals(entry.WingetId, approvedPackage.WingetId, StringComparison.Ordinal)
+                || !string.Equals(entry.Publisher, approvedPackage.Publisher, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(entry.Name)
+                || string.IsNullOrWhiteSpace(entry.Publisher)
+                || string.IsNullOrWhiteSpace(entry.InstallNotes)
+                || !Regex.IsMatch(entry.WingetId, "^[A-Za-z0-9][A-Za-z0-9._-]*$"))
+                throw new InvalidDataException(
+                    $"Der Toolchain-Eintrag „{entry.Key}“ in Part 3 ist nicht freigegeben oder unvollständig.");
+
+            if (!packages.TryAdd(entry.Key, new CoderToolchainPackage(
+                    entry.Key, entry.Name, entry.Publisher, entry.WingetId, entry.InstallNotes)))
+                throw new InvalidDataException($"Der Toolchain-Eintrag „{entry.Key}“ ist doppelt vorhanden.");
+        }
+
+        return packages;
+    }
 
     public static bool TryGetPackage(string key, out CoderToolchainPackage? package) =>
         Packages.TryGetValue(key.Trim(), out package);
@@ -69,6 +134,10 @@ internal static class CoderToolchainService
             "cmake" => ProbeCommandAsync("cmake", ["--version"], cancellationToken),
             "windows_native" => Task.FromResult(FindMsBuildExecutable()),
             "android" => GetAndroidInstallationAsync(cancellationToken),
+            "rust" => ProbeCommandAsync("rustc", ["--version"], cancellationToken),
+            "go" => ProbeCommandAsync("go", ["version"], cancellationToken),
+            "wix" => Task.FromResult(FindWixCompiler()),
+            "inno_setup" => Task.FromResult(FindInnoCompiler()),
             _ => Task.FromResult<string?>(null)
         };
 
@@ -89,6 +158,12 @@ internal static class CoderToolchainService
                 BatchCommand("mvn.cmd", "--version"),
                 ("mvn", new[] { "--version" })),
             ProbeNamedAsync("CMake", cancellationToken, ("cmake", new[] { "--version" })),
+            ProbeNamedAsync("Rust", cancellationToken, ("rustc", new[] { "--version" })),
+            ProbeNamedAsync("Cargo", cancellationToken, ("cargo", new[] { "--version" })),
+            ProbeNamedAsync("Go", cancellationToken, ("go", new[] { "version" })),
+            ProbeNamedAsync("Emscripten compiler", cancellationToken,
+                BatchCommand("emcc.bat", "--version"),
+                ("emcc", new[] { "--version" })),
             ProbeNamedAsync("Android adb", cancellationToken, ("adb", new[] { "version" })),
             ProbeNamedAsync("Android sdkmanager", cancellationToken,
                 BatchCommand("sdkmanager.bat", "--version"),
@@ -101,6 +176,14 @@ internal static class CoderToolchainService
         lines.Add(msBuildPath is null
             ? "Nicht gefunden: MSBuild / Visual Studio Build Tools"
             : $"Gefunden: MSBuild — {msBuildPath}");
+        var wixCompiler = FindWixCompiler();
+        lines.Add(wixCompiler is null
+            ? "Nicht gefunden: WiX Toolset (wix.exe oder candle.exe)"
+            : $"Gefunden: WiX Toolset — {wixCompiler}");
+        var innoCompiler = FindInnoCompiler();
+        lines.Add(innoCompiler is null
+            ? "Nicht gefunden: Inno Setup Compiler (ISCC.exe)"
+            : $"Gefunden: Inno Setup Compiler — {innoCompiler}");
         var windowsSdk = FindWindowsSdkPath();
         lines.Add(windowsSdk is null
             ? "Nicht gefunden: Windows SDK"
@@ -115,6 +198,11 @@ internal static class CoderToolchainService
         lines.Add("Verfügbare, einzeln freigabepflichtige Installationen:");
         lines.AddRange(Packages.Values.OrderBy(package => package.Name)
             .Select(package => $"- {package.Key}: {package.Name} ({package.WingetId})"));
+        lines.Add(Packages.ContainsKey("rust")
+            ? "Part 3 enthält optionale, freigabepflichtige Rust-, Go-, WiX- und Inno-Setup-Installationen."
+            : "Part 3 fehlt; optionale Rust-, Go-, WiX- und Inno-Setup-Installationen sind nicht im Katalog.");
+        lines.Add("Manuelle offizielle Toolchains: Emscripten — https://emscripten.org/docs/getting_started/downloads.html; Android NDK — https://developer.android.com/ndk/downloads.");
+        lines.Add("Windows- und Android-Builds werden unterstützt; iOS/macOS-Binaries und -Signierung benötigen macOS/Xcode.");
         lines.Add("NOVA hat keine Installationen oder Builds gestartet.");
         return string.Join(Environment.NewLine, lines);
     }
@@ -158,8 +246,9 @@ internal static class CoderToolchainService
     {
         projectType = projectType.Trim().ToLowerInvariant();
         task = task.Trim().ToLowerInvariant();
-        if (task is not ("build" or "test" or "check"))
-            throw new InvalidDataException("task muss build, test oder check sein.");
+        if (task is not ("build" or "test" or "check" or "package" or "package_apk" or "package_aab"))
+            throw new InvalidDataException(
+                "task muss build, test, check, package, package_apk oder package_aab sein.");
 
         if (projectType == "auto")
         {
@@ -167,7 +256,8 @@ internal static class CoderToolchainService
             if (detected.Count == 0)
                 throw new InvalidDataException(
                     "Kein unterstützter Projektmarker gefunden. Wähle den Unterordner mit package.json, " +
-                    "pyproject.toml, einer .csproj/.sln-, Gradle-, Maven- oder CMake-Datei.");
+                    "pyproject.toml, Cargo.toml, go.mod, einer .csproj/.sln-, Gradle-, Maven-, " +
+                    "CMake- oder Installerdatei.");
             if (detected.Count > 1)
                 throw new InvalidDataException(
                     "Mehrere Projektarten gefunden: " + string.Join(", ", detected) +
@@ -183,8 +273,12 @@ internal static class CoderToolchainService
             "java" => CreateJavaPlan(projectDirectory, task, android: false),
             "android" => CreateJavaPlan(projectDirectory, task, android: true),
             "windows_native" => CreateNativePlan(projectDirectory, task),
+            "rust" => CreateRustPlan(projectDirectory, task),
+            "go" => CreateGoPlan(projectDirectory, task),
+            "webassembly" => CreateWebAssemblyPlan(projectDirectory, task),
+            "windows_installer" => CreateWindowsInstallerPlan(projectDirectory, task),
             _ => throw new InvalidDataException(
-                "project_type muss auto, python, web, dotnet, java, android oder windows_native sein.")
+                "project_type muss auto, python, web, dotnet, java, android, windows_native, rust, go, webassembly oder windows_installer sein.")
         };
     }
 
@@ -192,6 +286,7 @@ internal static class CoderToolchainService
         CoderProjectTaskPlan plan, CancellationToken cancellationToken)
     {
         var results = new List<string>();
+        var failed = false;
         foreach (var command in plan.Commands)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -199,10 +294,13 @@ internal static class CoderToolchainService
                 command, plan.WorkingDirectory, cancellationToken);
             results.Add(result);
             if (!result.StartsWith("Exitcode 0", StringComparison.Ordinal))
+            {
+                failed = true;
                 break;
+            }
         }
 
-        return $"{plan.ProjectType} {plan.Task} abgeschlossen:\n" +
+        return $"{plan.ProjectType} {plan.Task} {(failed ? "fehlgeschlagen" : "abgeschlossen")}:\n" +
                string.Join(Environment.NewLine + Environment.NewLine, results);
     }
 
@@ -349,6 +447,13 @@ internal static class CoderToolchainService
     private static List<string> DetectProjectTypes(string directory)
     {
         var detected = new List<string>();
+        if (FileExists(directory, "Cargo.toml"))
+            detected.Add("rust");
+        if (FileExists(directory, "go.mod"))
+            detected.Add("go");
+        if (HasAnyFile(directory, "*.iss") || HasAnyFile(directory, "*.wixproj")
+            || HasAnyFile(directory, "*.wxs"))
+            detected.Add("windows_installer");
         var hasGradleSettings = FileExists(directory, "settings.gradle")
                                 || FileExists(directory, "settings.gradle.kts");
         var hasAndroid = hasGradleSettings
@@ -405,10 +510,10 @@ internal static class CoderToolchainService
                          || FileExists(directory, "conftest.py") =>
                 [.. prefix, "-m", "pytest", "-q"],
             "test" => [.. prefix, "-m", "unittest", "discover", "-v"],
-            "build" when FileExists(directory, "pyproject.toml")
+            "build" or "package" when FileExists(directory, "pyproject.toml")
                          || FileExists(directory, "setup.py") =>
                 [.. prefix, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", "dist", "."],
-            "build" => throw new InvalidDataException(
+            "build" or "package" => throw new InvalidDataException(
                 "Für ein Python-Paket-Build werden pyproject.toml oder setup.py benötigt."),
             _ => throw new InvalidDataException("Unbekannte Python-Aufgabe.")
         };
@@ -436,7 +541,7 @@ internal static class CoderToolchainService
         {
         var script = task switch
         {
-            "build" => "build",
+            "build" or "package" => "build",
             "test" => "test",
             "check" => HasNpmScript(package.RootElement, "typecheck") ? "typecheck" : "lint",
             _ => throw new InvalidDataException("Unbekannte Web-Aufgabe.")
@@ -482,6 +587,7 @@ internal static class CoderToolchainService
             "build" => new[] { "build", project, "--nologo" },
             "test" => new[] { "test", project, "--nologo" },
             "check" => new[] { "build", project, "--nologo" },
+            "package" => new[] { "pack", project, "--nologo" },
             _ => throw new InvalidDataException("Unbekannte .NET-Aufgabe.")
         };
         return Plan(".NET", task, directory,
@@ -506,6 +612,8 @@ internal static class CoderToolchainService
                 ? task switch
                 {
                     "build" => "assembleDebug",
+                    "package" or "package_apk" => "assembleDebug",
+                    "package_aab" => "bundleDebug",
                     "test" => "testDebugUnitTest",
                     "check" => "check",
                     _ => throw new InvalidDataException("Unbekannte Android-Aufgabe.")
@@ -513,6 +621,7 @@ internal static class CoderToolchainService
                 : task switch
                 {
                     "build" => "build",
+                    "package" => "assemble",
                     "test" => "test",
                     "check" => "check",
                     _ => throw new InvalidDataException("Unbekannte Java-Aufgabe.")
@@ -528,6 +637,7 @@ internal static class CoderToolchainService
         var mavenCommand = task switch
         {
             "build" or "check" => "verify",
+            "package" => "package",
             "test" => "test",
             _ => throw new InvalidDataException("Unbekannte Maven-Aufgabe.")
         };
@@ -576,6 +686,148 @@ internal static class CoderToolchainService
                 $"{msBuild} {project} /m /t:Build /p:Configuration=Release"));
     }
 
+    private static CoderProjectTaskPlan CreateRustPlan(string directory, string task)
+    {
+        if (!FileExists(directory, "Cargo.toml"))
+            throw new InvalidDataException("In diesem Ordner wurde keine Cargo.toml gefunden.");
+        if (task is "package_apk" or "package_aab")
+            throw new InvalidDataException("Android-Paketaufgaben sind nur für Android/Gradle-Projekte verfügbar.");
+
+        var locked = FileExists(directory, "Cargo.lock");
+        var commands = task switch
+        {
+            "build" => new[] { CargoCommand(["build", "--release"], locked) },
+            "test" => new[] { CargoCommand(["test"], locked) },
+            "check" => new[] { CargoCommand(["check", "--all-targets"], locked) },
+            "package" => new[] { CargoCommand(["package", "--allow-dirty"], locked) },
+            _ => throw new InvalidDataException("Unbekannte Rust-Aufgabe.")
+        };
+        return Plan("Rust/Cargo", task, directory, commands);
+    }
+
+    private static CoderProcessCommand CargoCommand(IReadOnlyList<string> arguments, bool locked)
+    {
+        var fullArguments = locked ? arguments.Concat(["--locked"]).ToArray() : arguments.ToArray();
+        return new CoderProcessCommand(
+            "cargo", fullArguments, "cargo " + string.Join(" ", fullArguments));
+    }
+
+    private static CoderProjectTaskPlan CreateGoPlan(string directory, string task)
+    {
+        if (!FileExists(directory, "go.mod"))
+            throw new InvalidDataException("In diesem Ordner wurde keine go.mod gefunden.");
+        if (task is "package_apk" or "package_aab")
+            throw new InvalidDataException("Android-Paketaufgaben sind nur für Android/Gradle-Projekte verfügbar.");
+
+        var projectName = Regex.Replace(
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)),
+            "[^A-Za-z0-9_.-]", "_");
+        if (string.IsNullOrWhiteSpace(projectName))
+            projectName = "application";
+        var rootIsMain = Directory.EnumerateFiles(directory, "*.go", SearchOption.TopDirectoryOnly)
+            .Where(path => !path.EndsWith("_test.go", StringComparison.OrdinalIgnoreCase)
+                           && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            .Any(path => File.ReadLines(path).Take(100).Any(line =>
+                string.Equals(line.Trim(), "package main", StringComparison.Ordinal)));
+
+        var arguments = task switch
+        {
+            "build" when rootIsMain => new[] { "build", "-o", projectName + ".exe", "." },
+            "build" => new[] { "build", "./..." },
+            "test" => new[] { "test", "./..." },
+            "check" => new[] { "vet", "./..." },
+            "package" when rootIsMain => new[] { "build", "-o", projectName + ".exe", "." },
+            "package" => new[] { "build", "-buildmode=archive", "-o", projectName + ".a", "." },
+            _ => throw new InvalidDataException("Unbekannte Go-Aufgabe.")
+        };
+        return Plan("Go", task, directory,
+            new CoderProcessCommand("go", arguments, "go " + string.Join(" ", arguments)));
+    }
+
+    private static CoderProjectTaskPlan CreateWebAssemblyPlan(string directory, string task)
+    {
+        if (task is not ("build" or "check"))
+            throw new InvalidDataException(
+                "WebAssembly-Projekte unterstützen build oder check; Tests benötigen eine konfigurierte WASM-Laufzeit.");
+
+        if (FileExists(directory, "Cargo.toml"))
+        {
+            var locked = FileExists(directory, "Cargo.lock");
+            var arguments = task == "build"
+                ? new[] { "build", "--release", "--target", "wasm32-unknown-unknown" }
+                : new[] { "check", "--target", "wasm32-unknown-unknown" };
+            return Plan("WebAssembly/Rust", task, directory, CargoCommand(arguments, locked));
+        }
+
+        if (!FileExists(directory, "CMakeLists.txt"))
+            throw new InvalidDataException(
+                "Für WebAssembly benötigt NOVA Cargo.toml (Rust) oder CMakeLists.txt mit einer Emscripten-Konfiguration.");
+
+        var commands = new List<CoderProcessCommand>
+        {
+            new(
+                Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
+                ["/d", "/c", "emcmake.bat cmake -S . -B .nova-build -DCMAKE_BUILD_TYPE=Release"],
+                "emcmake cmake -S . -B .nova-build -DCMAKE_BUILD_TYPE=Release")
+        };
+        if (task == "build")
+            commands.Add(new CoderProcessCommand(
+                "cmake", ["--build", ".nova-build", "--config", "Release"],
+                "cmake --build .nova-build --config Release"));
+        return Plan("WebAssembly/CMake", task, directory, commands.ToArray());
+    }
+
+    private static CoderProjectTaskPlan CreateWindowsInstallerPlan(string directory, string task)
+    {
+        if (task is not ("build" or "check"))
+            throw new InvalidDataException("Windows-Installer unterstützen die Aufgaben build und check.");
+
+        var innoScript = FindSingleProjectFile(directory, "*.iss");
+        if (innoScript is not null)
+        {
+            var compiler = FindInnoCompiler() ?? "ISCC.exe";
+            return Plan("Windows/Inno Setup", task, directory,
+                new CoderProcessCommand(compiler, [innoScript], $"{compiler} {innoScript}"));
+        }
+
+        var wixSource = FindSingleProjectFile(directory, "*.wxs");
+        if (wixSource is not null)
+        {
+            var candle = FindWixCompiler()
+                     ?? throw new InvalidDataException(
+                         "WiX ist nicht installiert. Nutze inspect_development_environment und installiere den Katalogeintrag wix.");
+            var light = Path.Combine(Path.GetDirectoryName(candle)!, "light.exe");
+            if (!File.Exists(light))
+                throw new InvalidDataException(
+                "Der gefundene WiX-Compiler besitzt kein light.exe; installiere die freigegebene WiX-3-Toolchain.");
+
+            var baseName = Path.GetFileNameWithoutExtension(wixSource);
+            var objectPath = baseName + ".wixobj";
+            var installerPath = baseName + ".msi";
+            var commands = new[]
+            {
+                new CoderProcessCommand(candle, ["-out", objectPath, wixSource],
+                $"{candle} -out {objectPath} {wixSource}"),
+                new CoderProcessCommand(light, ["-out", installerPath, objectPath],
+                $"{light} -out {installerPath} {objectPath}")
+            };
+            return Plan("Windows/WiX", task, directory, commands);
+        }
+
+        var wixProject = FindSingleProjectFile(directory, "*.wixproj");
+        if (wixProject is not null)
+        {
+            var msBuild = FindMsBuildExecutable() ?? "msbuild";
+            return Plan("Windows/WiX/MSBuild", task, directory,
+                new CoderProcessCommand(msBuild,
+                    [wixProject, "/m", "/t:Build", "/p:Configuration=Release"],
+                    $"{msBuild} {wixProject} /m /t:Build /p:Configuration=Release"));
+        }
+
+        throw new InvalidDataException(
+            "Für Windows-Installer benötigt NOVA eine .iss-Datei für Inno Setup oder ein .wixproj für WiX/MSBuild.");
+    }
+
     private static string[] ResolvePythonPrefix()
     {
         if (FindOnPath("python.exe") is not null)
@@ -613,6 +865,35 @@ internal static class CoderToolchainService
         }
 
         return null;
+    }
+
+    private static string? FindInnoCompiler()
+    {
+        var inPath = FindOnPath("ISCC.exe");
+        if (inPath is not null)
+            return inPath;
+
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        return new[]
+            {
+                Path.Combine(programFilesX86, "Inno Setup 6", "ISCC.exe"),
+                Path.Combine(programFiles, "Inno Setup 6", "ISCC.exe")
+            }
+            .FirstOrDefault(File.Exists);
+    }
+
+    private static string? FindWixCompiler()
+    {
+        var inPath = FindOnPath("candle.exe");
+        if (inPath is not null)
+            return inPath;
+
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        return new[] { "3.14", "3.11" }
+            .Select(version => Path.Combine(
+                programFilesX86, $"WiX Toolset v{version}", "bin", "candle.exe"))
+            .FirstOrDefault(File.Exists);
     }
 
     public static string? FindWindowsSdkPath()

@@ -15,7 +15,8 @@ internal static class CoderProjectService
         ".java", ".kt", ".go", ".rs", ".cpp", ".c", ".h", ".hpp", ".sql", ".log",
         ".ini", ".toml", ".ps1", ".sh", ".bat", ".properties", ".cfg", ".conf",
         ".xaml", ".gradle", ".swift", ".dart", ".vue", ".svelte", ".php",
-        ".mcmeta", ".vsh", ".fsh", ".glsl", ".vert", ".frag", ".geom", ".tesc", ".tese", ".comp"
+        ".mcmeta", ".vsh", ".fsh", ".glsl", ".vert", ".frag", ".geom", ".tesc", ".tese", ".comp",
+        ".kts", ".iss", ".wxs", ".wixproj", ".vcxproj", ".cmake"
     };
 
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
@@ -164,6 +165,36 @@ internal static class CoderProjectService
                 File.Delete(temporary);
         }
     }
+
+    public static string WriteBinaryFile(string rootPath, string relativePath, byte[] content)
+    {
+        var target = ResolvePath(rootPath, relativePath);
+        var directory = Path.GetDirectoryName(target)
+            ?? throw new InvalidDataException("Der Zieldateipfad enthält keinen Ordner.");
+        Directory.CreateDirectory(directory);
+        target = ResolvePath(rootPath, relativePath);
+        var temporary = Path.Combine(directory, $".nova-coder-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var output = new FileStream(
+                       temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                output.Write(content);
+                output.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, target, overwrite: true);
+            return target;
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
+    }
+
+    public static string ResolveFilePath(string rootPath, string relativePath) =>
+        ResolvePath(rootPath, relativePath);
 
     public static bool IsSupportedSourceFile(string relativePath) =>
         SourceExtensions.Contains(Path.GetExtension(relativePath));
